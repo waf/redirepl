@@ -554,11 +554,25 @@ A chain = zero or more **byte transforms** + at most one terminal **formatter**:
 transforms `gzip zlib deflate br zstd lz4 base64 hex`; formatters `json utf8 hex raw`.
 `auto` = sniff magic bytes per stage until nothing matches, then pick `json` if the result
 parses as JSON, else `utf8` if valid UTF-8, else `hex` preview. Everything is `Stream`-composable
-(`GzipStream`, `ZstdSharp.Decompression­Stream`, `LZ4Stream`, `Base64…`), so decode chains apply
-to *streamed* huge values without buffering. The JSON formatter validates + pretty-prints in one
-pass (`Utf8JsonReader` → `Utf8JsonWriter` token copy, indented; invalid JSON → error with byte
-position); JSON needs bounded lookahead only, but a pathological single token could be huge, so
-the formatter reads through a spill-to-temp-file buffer above 64 MB.
+(`GzipStream`, `ZstdSharp.Decompression­Stream`, `LZ4Stream`, `Base64…`), so **transform-only
+decode chains stream** — a multi-MB gzipped value decodes on its way to stdout without
+buffering; only `auto` (sniffing), `json`, and `hex` need the whole value.
+
+The JSON formatter (as built in Phase 3, revised from the original spec):
+- **Parses with `Utf8JsonReader` but does NOT use `Utf8JsonWriter`.** Probed, not assumed: the
+  writer forces a choice redic must not make — typed `Write*Value` indents but rewrites content
+  (numbers round-trip through `double`, so big/precise numerics are destroyed; every encoder
+  escapes astral characters, so an emoji comes back as two backslash-u surrogate escapes
+  instead of its UTF-8 bytes), while `WriteRawValue` preserves
+  bytes but emits no indentation under either validation mode. Since redic exists to show what
+  is actually stored, it emits indentation/structure itself and **copies token bytes verbatim**.
+  Invalid JSON → error with byte position, from the reader.
+- **Formats atomically into memory; declines above 64 MB** (clear message, previous-stage bytes
+  shown instead). No temp-file spill, deliberately: the §9.1 failure contract (show the
+  previous stage's output on formatter failure) requires knowing the outcome before anything
+  reaches stdout, so a streaming/spilling formatter would already have emitted a partial
+  document by the time it failed. Pretty-printing >64 MB JSON to a terminal is not a real use
+  case; `-o` users can decode without the `json` stage.
 
 Decoding applies to **bulk-string payloads in replies** (scalars and aggregate elements alike —
 so `HGETALL | zstd,json` decodes each field value; keys are left alone).
@@ -609,7 +623,10 @@ prefix composes: `5 GET k | json`.
 ### 9.4 Encoding input
 
 Encode chains run left-to-right on the input bytes (`--encode gzip` = gzip it; `--encode
-json,gzip` = validate/minify JSON then gzip). Because RESP bulk strings are length-prefixed, the
+json,gzip` = validate/minify JSON then gzip). **Encode failures are fatal** (unlike decode
+failures, which are display-only): a dedicated `CodecException` surfaces as a clean one-line
+message with position info and exit code 1 — deliberately not a broad `InvalidDataException`
+catch, so unrelated I/O errors still crash loudly. Because RESP bulk strings are length-prefixed, the
 encoded body must be fully produced before send: buffer in pooled memory up to 64 MB, spool to a
 temp file above that, then stream to the socket. Same mechanism handles plain `-x` with huge
 stdin.
@@ -727,9 +744,15 @@ Each phase ends green on integration tests and runnable end-to-end.
   Syntax-renderer defects found by dogfooding over gnarly commands (BITFIELD/SORT block
   keywords, MIGRATE empty-string alternative, required-choice `<>` grouping) — fixed and
   regression-tested.
-- **Phase 3 — codecs.** `ICodec` set (gzip/zlib/deflate/br/zstd/lz4/base64/hex), chain parser,
-  sniffing, JSON formatter, `--decode/--encode`, REPL `| chain`, `> file`, `:decode`.
-  *Milestone: `GET key | zstd,json` renders pretty JSON from a compressed value.*
+- **Phase 3 — codecs. ✅ DONE 2026-08-15.** `ICodec` set (gzip/zlib/deflate/br/zstd/lz4/base64/
+  hex), chain parser, magic-byte sniffing, byte-verbatim JSON formatter (§9.1 as revised),
+  `--decode/--encode` with `CodecException` fatal-encode semantics, REPL `| chain`, `> file`,
+  `:decode`. 446 tests green (+1 opt-in skip). Verified by review: gzip+`auto` round-trip with
+  emoji and 23-digit numerics preserved verbatim; wrong-chain fallback to previous-stage bytes
+  with stderr diagnostic and exit 0; invalid `--encode json` → clean message, exit 1; 1 MB
+  random binary zstd round-trip byte-identical via `-o`. Deferred: §9.3's P2 interactive input
+  encoding (`SET key !gzip<file.json`) — no stdin argument exists in a REPL session; needs its
+  own design thought in Phase 4+.
 - **Phase 4 — modes & polish.** SUBSCRIBE/MONITOR/blocking read-loop modes, push buffering,
   `--json/--quoted-json/--csv`, `--scan/--pattern/--count`, stdin batch mode, TLS flags,
   `--stat`. Then P3 backlog: latency modes, bigkeys/memkeys, `-c` cluster follow.
