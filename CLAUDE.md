@@ -30,6 +30,36 @@ built binary.
 The test project has `InternalsVisibleTo`, so `internal` types are directly testable — prefer that
 over widening visibility for a test.
 
+### Publishing
+
+`PublishAot` is on, so `dotnet publish` produces a single ~9MB native binary and needs a native
+toolchain — the MSVC linker on Windows, `clang` and `zlib1g-dev` on Linux. The RID is inferred from
+the host, so pass `-r` only to cross-target; output is per-platform either way.
+
+```bash
+dotnet publish Redic/Redic.csproj -c Release
+```
+
+`dotnet build` and `dotnet test` are unaffected; they still produce and exercise the ordinary
+managed binary. What the AOT setting changes for everyday work is that the trim and AOT analysers
+now run on every build, so an unannotated `JsonSerializer` call fails to compile rather than
+throwing on a user's machine. Use `-p:TrimmerSingleWarn=false` when publishing to see per-callsite
+warnings from dependencies instead of one line per assembly.
+
+To exercise the suite against the native binary, publish it and copy it over the test project's
+copy — `RedicProcess` will pick it up. Two things it will *not* cover: the REPL tests drive
+`ReplSession` in-process through `FakeConsole`, so PrettyPrompt and the `EmbeddedCommands` snapshot
+stay on the JIT, and the never-terminating modes aren't tested at all.
+
+**If the link step fails, it is `vswhere.exe`, not your code.** When it isn't on `PATH` the SDK
+splices `'vswhere.exe' is not recognized` into the linker command line and reports
+`error MSB3073 … exited with code 123`, which names `link.exe` and points nowhere near the cause.
+Either publish from a Developer PowerShell or prepend the installer directory:
+
+```bash
+PATH="/c/Program Files (x86)/Microsoft Visual Studio/Installer:$PATH"
+```
+
 ### What the tests need
 
 | Dependency | Used by | Absent → |

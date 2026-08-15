@@ -9,6 +9,12 @@
     <RootNamespace>Redic</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
     <LangVersion>latest</LangVersion>
+    <!-- Publishing native cuts startup from ~65ms to ~14ms, which is what a shell-invoked CLI is
+         judged on. Set here rather than on the publish command line so the trim/AOT analysers run
+         on every build: the one real hazard is JSON, and a reflection-based JsonSerializer call
+         should fail at build time, not in a user's terminal. Note that `dotnet publish` now needs
+         a native toolchain — see CLAUDE.md. -->
+    <PublishAot>true</PublishAot>
   </PropertyGroup>
 
   <ItemGroup>
