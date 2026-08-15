@@ -17,6 +17,9 @@ public sealed class RawRenderer : IRespVisitor
     private Frame[] _stack = new Frame[16];
     private int _depth;
 
+    /// <summary>Depth at which an attribute started, or -1 when not inside one.</summary>
+    private int _skipDepth = -1;
+
     public RawRenderer(OutputSink sink, byte[] multiBulkDelimiter, byte[] commandDelimiter)
     {
         ArgumentNullException.ThrowIfNull(sink);
@@ -25,12 +28,21 @@ public sealed class RawRenderer : IRespVisitor
         _commandDelimiter = commandDelimiter;
     }
 
-    public void OnReplyStart() => _depth = 0;
+    public void OnReplyStart()
+    {
+        _depth = 0;
+        _skipDepth = -1;
+    }
 
     public void OnReplyEnd() => _sink.Write(_commandDelimiter);
 
     public void OnScalar(in RespScalar value)
     {
+        if (Skipping())
+        {
+            return;
+        }
+
         BeginElement();
 
         switch (value.Type)
@@ -60,6 +72,21 @@ public sealed class RawRenderer : IRespVisitor
 
     public void OnAggregateStart(RespType type, long count)
     {
+        if (Skipping())
+        {
+            PushFrame(type);
+            return;
+        }
+
+        if (type == RespType.Attribute)
+        {
+            // Raw output is the binary-safe payload channel — `redic -o file GET k` must produce
+            // exactly the value's bytes — so out-of-band metadata is dropped rather than mixed in.
+            _skipDepth = _depth;
+            PushFrame(type);
+            return;
+        }
+
         BeginElement();
         PushFrame(type);
     }
@@ -67,6 +94,17 @@ public sealed class RawRenderer : IRespVisitor
     public void OnAggregateEnd(RespType type)
     {
         _depth--;
+
+        if (_skipDepth >= 0)
+        {
+            if (_depth == _skipDepth)
+            {
+                _skipDepth = -1;
+            }
+
+            return;
+        }
+
         AdvanceIndex();
     }
 
@@ -77,6 +115,11 @@ public sealed class RawRenderer : IRespVisitor
         PipeReader body,
         CancellationToken cancellationToken)
     {
+        if (Skipping())
+        {
+            return;
+        }
+
         BeginElement();
         await _sink.CopyFromAsync(body, cancellationToken).ConfigureAwait(false);
 
@@ -87,6 +130,8 @@ public sealed class RawRenderer : IRespVisitor
 
         AdvanceIndex();
     }
+
+    private bool Skipping() => _skipDepth >= 0;
 
     private void BeginElement()
     {

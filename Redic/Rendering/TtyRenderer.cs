@@ -114,9 +114,17 @@ public sealed class TtyRenderer : IIndentedVisitor
     {
         PopFrame();
 
-        if (type == RespType.Attribute && _colors)
+        if (type == RespType.Attribute)
         {
-            _sink.Write(DimOff);
+            if (_colors)
+            {
+                _sink.Write(DimOff);
+            }
+
+            // An attribute describes the value that follows rather than being one, so it does not
+            // consume an index in the aggregate containing it: the decorated element keeps the
+            // number, and the attribute line simply shares it.
+            return;
         }
 
         AdvanceIndex();

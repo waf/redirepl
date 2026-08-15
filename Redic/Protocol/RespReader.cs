@@ -339,6 +339,15 @@ public sealed class RespReader
     {
         while (_depth > 0)
         {
+            // An attribute supplies information about the part of the reply that immediately
+            // follows it, so it never fills a slot in the aggregate containing it — the RESP3
+            // spec's own example is a 3-element array holding `:1 :2 |1 … :3` (§Attributes).
+            if (type == RespType.Attribute)
+            {
+                completedType = default;
+                return false;
+            }
+
             ref Frame frame = ref _stack[_depth - 1];
             if (--frame.Remaining > 0)
             {

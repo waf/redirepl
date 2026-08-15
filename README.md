@@ -15,7 +15,7 @@ See [DESIGN.md](DESIGN.md) for the full design and rationale.
 | 1 | RESP3 protocol layer, streaming bodies, TTY/raw renderers, one-shot CLI | **done** |
 | 2 | Interactive REPL, `COMMAND DOCS` metadata + embedded fallback, completions | **done** |
 | 3 | Codec pipelines (`--decode`/`--encode`, `\| chain`, `> file`, `:decode`) | **done** |
-| 4 | SUBSCRIBE/MONITOR modes, `--json`/`--csv`, `--scan`, stdin batch mode, TLS | not started |
+| 4 | SUBSCRIBE/MONITOR modes, `--json`/`--csv`, `--scan`, stdin batch mode, TLS | in progress |
 
 ### Codecs
 
@@ -82,8 +82,8 @@ blocking commands — which are Phase 4.
 ### Implemented flags
 
 `-h` `-p` `-s` `-n` `-a` `--user` `--pass` `--askpass` `--no-auth-warning` `-u` `--name`
-`-x` `-X` `-r` `-i` `--raw` `--no-raw` `-d` `-D` `-e` `-t` `--show-pushes` `-o` `--decode` `--encode`
-`-3` `--help` `--version`
+`-x` `-X` `-r` `-i` `--raw` `--no-raw` `--json` `--quoted-json` `--csv` `-d` `-D` `-e` `-t`
+`--show-pushes` `-o` `--decode` `--encode` `-3` `--help` `--version`
 
 `REDIC_AUTH` and `REDISCLI_AUTH` are honoured for the password.
 
@@ -148,6 +148,31 @@ tty. It implies `--raw -D ""`, so the file holds exactly the value bytes.
 **Auth failures are fatal.** `AUTH` is folded into the `HELLO 3` handshake, so bad credentials fail
 the connection. redis-cli sends `AUTH` separately, prints `AUTH failed: …` and carries on with an
 unauthenticated connection.
+
+### `--json` always emits one valid JSON document
+
+Every reply shape redis-cli renders as JSON, redic renders identically — checked byte for byte by
+the parity suite. The differences are the four shapes where redis-cli's output is not JSON at all:
+
+| Reply | redis-cli 8.10.0 | redic |
+|---|---|---|
+| `-ERR bad` | `error:"ERR bad"` | `{"error":"ERR bad"}` |
+| `,inf` / `,nan` | `inf` / `nan` | `"inf"` / `"nan"` |
+| `(3492890328...` | `Unknown reply type: 13` | `"3492890328..."` |
+| `\|1\r\n…` (attribute) | protocol error, connection aborted | skipped as the metadata it is |
+
+`--quoted-json` is affected too: given the value `a"b`, redis-cli emits `"a\\"b"`, escaping the
+backslash that `sdscatrepr` put in front of the quote but not the quote itself, so the string ends
+early and the document does not parse. redic escapes both, and the result decodes back to the
+`sdscatrepr` text — which is the guarantee the format exists to provide.
+
+Combining `--json`, `--quoted-json`, `--csv`, `--raw` or `--no-raw` is a usage error rather than
+"last flag wins": they select mutually exclusive formats. `--json --quoted-json` is the exception,
+since `--quoted-json` is defined as "same as `--json`, but…".
+
+Attributes are dropped from `--raw` output for the same reason they are dropped from JSON and CSV:
+raw is the binary-safe payload channel, and `redic -o file GET k` must produce exactly the value's
+bytes. They are still rendered in the human format.
 
 ### JSON formatting is bounded, not spilled
 

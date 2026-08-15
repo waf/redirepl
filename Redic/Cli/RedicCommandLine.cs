@@ -2,6 +2,7 @@ using System.CommandLine;
 using System.CommandLine.Help;
 using System.Text;
 using Redic.Codecs;
+using Redic.Rendering;
 
 namespace Redic.Cli;
 
@@ -34,6 +35,9 @@ internal sealed class RedicCommandLine
     private readonly Option<double> _interval = new("-i") { Description = "Wait <seconds> between repetitions." };
     private readonly Option<bool> _raw = new("--raw") { Description = "Use raw formatting for replies." };
     private readonly Option<bool> _noRaw = new("--no-raw") { Description = "Force formatted output even when STDOUT is not a tty." };
+    private readonly Option<bool> _json = new("--json") { Description = "Output in JSON format." };
+    private readonly Option<bool> _quotedJson = new("--quoted-json") { Description = "Same as --json, but produce ASCII-safe quoted strings, not Unicode." };
+    private readonly Option<bool> _csv = new("--csv") { Description = "Output in CSV format." };
     private readonly Option<string> _multiBulkDelimiter = new("-d") { Description = "Delimiter between response elements (default \\n)." };
     private readonly Option<string> _commandDelimiter = new("-D") { Description = "Delimiter between responses (default \\n)." };
     private readonly Option<bool> _exitOnError = new("-e") { Description = "Return exit code 1 if the command returns an error reply." };
@@ -91,6 +95,9 @@ internal sealed class RedicCommandLine
         Root.Options.Add(_interval);
         Root.Options.Add(_raw);
         Root.Options.Add(_noRaw);
+        Root.Options.Add(_json);
+        Root.Options.Add(_quotedJson);
+        Root.Options.Add(_csv);
         Root.Options.Add(_multiBulkDelimiter);
         Root.Options.Add(_commandDelimiter);
         Root.Options.Add(_exitOnError);
@@ -249,13 +256,9 @@ internal sealed class RedicCommandLine
             options.CommandDelimiter = [];
         }
 
-        if (result.GetValue(_noRaw))
+        if (!TryBindFormat(result, options, out error))
         {
-            options.Raw = false;
-        }
-        else if (result.GetValue(_raw))
-        {
-            options.Raw = true;
+            return false;
         }
 
         if (result.GetValue(_showPushes) is { } showPushes)
@@ -279,6 +282,60 @@ internal sealed class RedicCommandLine
         {
             error = "-r expects a non-zero repeat count (use -1 to repeat forever).";
             return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Resolves the output-format flags into a single <see cref="OutputFormat"/>.
+    /// </summary>
+    /// <remarks>
+    /// redis-cli lets the last format flag on the line win, which silently discards the others.
+    /// redic reports the conflict instead — the flags select mutually exclusive formats, and there
+    /// is no reading of <c>--csv --json</c> that does what the user meant. The one pairing that is
+    /// not a conflict is <c>--json --quoted-json</c>, since <c>--quoted-json</c> is defined as
+    /// "same as --json, but…".
+    /// </remarks>
+    private bool TryBindFormat(ParseResult result, RedicOptions options, out string error)
+    {
+        error = "";
+
+        var requested = new List<(string Flag, OutputFormat Format)>();
+        if (result.GetValue(_noRaw))
+        {
+            requested.Add(("--no-raw", OutputFormat.Tty));
+        }
+
+        if (result.GetValue(_raw))
+        {
+            requested.Add(("--raw", OutputFormat.Raw));
+        }
+
+        if (result.GetValue(_csv))
+        {
+            requested.Add(("--csv", OutputFormat.Csv));
+        }
+
+        if (result.GetValue(_quotedJson))
+        {
+            requested.Add(("--quoted-json", OutputFormat.QuotedJson));
+        }
+        else if (result.GetValue(_json))
+        {
+            requested.Add(("--json", OutputFormat.Json));
+        }
+
+        if (requested.Count > 1)
+        {
+            error = $"{string.Join(" and ", requested.Select(r => $"'{r.Flag}'"))} select different " +
+                    "output formats; pass only one.";
+            return false;
+        }
+
+        if (requested.Count == 1)
+        {
+            options.Format = requested[0].Format;
         }
 
         return true;

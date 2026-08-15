@@ -83,7 +83,13 @@ public sealed class DecodingVisitor : IRespVisitor
     {
         _depth--;
         _inner.OnAggregateEnd(type);
-        AfterValue();
+
+        // An attribute does not occupy an element slot, so counting it would flip the key/value
+        // parity of a surrounding map and start decoding keys instead of values.
+        if (type != RespType.Attribute)
+        {
+            AfterValue();
+        }
     }
 
     public async ValueTask OnStreamedStringAsync(

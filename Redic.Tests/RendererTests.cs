@@ -134,6 +134,34 @@ public sealed class RendererTests
     }
 
     [Fact]
+    public async Task Human_format_shares_an_index_between_a_nested_attribute_and_the_value_it_decorates()
+    {
+        // The RESP3 spec's example. There is no redis-cli precedent — it aborts on attributes —
+        // so redic defines this: the attribute does not consume an index, it borrows the one
+        // belonging to the element it describes.
+        string actual = await RenderTty("*3\r\n:1\r\n:2\r\n|1\r\n+ttl\r\n:3600\r\n:3\r\n");
+
+        Assert.Equal(
+            "1) (integer) 1\n" +
+            "2) (integer) 2\n" +
+            "3) (attribute) 1# ttl => (integer) 3600\n" +
+            "3) (integer) 3\n",
+            actual);
+    }
+
+    [Fact]
+    public async Task Raw_format_drops_attributes_so_the_payload_stays_exact()
+    {
+        // -o and shell redirection must yield the value's bytes and nothing else, so out-of-band
+        // metadata is not mixed into them.
+        byte[] rendered = await RespTestHarness.RenderAsync(
+            RespTestHarness.Wire("|1\r\n+ttl\r\n:60\r\n$5\r\nhello\r\n"),
+            sink => new RawRenderer(sink, "\n"u8.ToArray(), []));
+
+        Assert.Equal("hello", RespTestHarness.Text(rendered));
+    }
+
+    [Fact]
     public async Task Pushes_are_marked_and_stay_aligned_under_the_marker()
     {
         const string wire = ">3\r\n$7\r\nmessage\r\n$8\r\nsomechan\r\n$10\r\nthis is ok\r\n";

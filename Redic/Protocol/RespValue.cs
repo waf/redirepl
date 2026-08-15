@@ -111,10 +111,6 @@ public sealed class RespValueBuilder : IRespVisitor
 
     public void OnReplyEnd()
     {
-        if (_attributes is not null)
-        {
-            Result.Attributes = _attributes;
-        }
     }
 
     public void OnScalar(in RespScalar value)
@@ -203,18 +199,25 @@ public sealed class RespValueBuilder : IRespVisitor
 
     private void Add(RespValue value)
     {
+        if (value.Type == RespType.Attribute)
+        {
+            // Metadata for the value that follows, not a value itself — at any nesting level, so
+            // it does not fill a slot in the aggregate containing it either.
+            _attributes = value;
+            return;
+        }
+
+        if (_attributes is not null)
+        {
+            value.Attributes = _attributes;
+            _attributes = null;
+        }
+
         if (_pending.Count > 0)
         {
             PendingAggregate current = _pending.Peek();
             current.Items[current.Filled] = value;
             current.Filled++;
-            return;
-        }
-
-        if (value.Type == RespType.Attribute)
-        {
-            // Metadata for the reply that follows, not the reply itself.
-            _attributes = value;
             return;
         }
 

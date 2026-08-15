@@ -1,5 +1,6 @@
 using Redic.Codecs;
 using Redic.Protocol;
+using Redic.Rendering;
 
 namespace Redic.Cli;
 
@@ -40,8 +41,11 @@ public sealed class RedicOptions
     /// <summary><c>-i</c>: seconds between repetitions.</summary>
     public double Interval { get; set; }
 
-    /// <summary><c>--raw</c>/<c>--no-raw</c>; null means "raw unless stdout is a terminal".</summary>
-    public bool? Raw { get; set; }
+    /// <summary>
+    /// The format chosen by <c>--raw</c>/<c>--no-raw</c>/<c>--json</c>/<c>--quoted-json</c>/<c>--csv</c>;
+    /// null means "raw unless stdout is a terminal".
+    /// </summary>
+    public OutputFormat? Format { get; set; }
 
     /// <summary><c>-d</c>: separator between elements of an aggregate reply in raw mode.</summary>
     public byte[] MultiBulkDelimiter { get; set; } = "\n"u8.ToArray();
@@ -74,6 +78,13 @@ public sealed class RedicOptions
     public IReadOnlyList<string> Encode { get; set; } = [];
 
     public string[] Command { get; set; } = [];
+
+    /// <summary>
+    /// The format to render replies in. Raw is the default whenever the output is not a terminal,
+    /// and <c>-o</c> always means "give me the exact bytes".
+    /// </summary>
+    public OutputFormat ResolveFormat() =>
+        Format ?? (OutputFile is not null || Console.IsOutputRedirected ? OutputFormat.Raw : OutputFormat.Tty);
 
     public ConnectionOptions ToConnectionOptions() => new()
     {

@@ -93,6 +93,27 @@ public sealed class RespReaderTests
         Assert.Equal(60, value.Attributes!["ttl"]!.Integer);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(4)]
+    public async Task A_nested_attribute_does_not_consume_an_element_of_its_aggregate(int chunkSize)
+    {
+        // The RESP3 spec's own example (§Attributes): a three-element array in which the third
+        // element carries a ttl attribute. Counting the attribute as an element would stop the
+        // array one value early and leave `:3` to be misread as the start of the next reply —
+        // i.e. it would desynchronise the connection, not just render oddly.
+        RespValue value = await RespTestHarness.ReadValueAsync(
+            RespTestHarness.Wire("*3\\r\\n:1\\r\\n:2\\r\\n|1\\r\\n+ttl\\r\\n:3600\\r\\n:3\\r\\n"), chunkSize);
+
+        Assert.Equal(RespType.Array, value.Type);
+        Assert.Equal(3, value.Items!.Length);
+        Assert.Equal([1, 2, 3], value.Items.Select(item => item.Integer));
+
+        Assert.Null(value.Items[1].Attributes);
+        Assert.Equal(3600, value.Items[2].Attributes!["ttl"]!.Integer);
+    }
+
     [Fact]
     public async Task Empty_aggregates_round_trip()
     {

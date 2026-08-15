@@ -1,5 +1,6 @@
 using System.CommandLine;
 using Redic.Cli;
+using Redic.Rendering;
 
 namespace Redic.Tests;
 
@@ -165,9 +166,44 @@ public sealed class CommandLineGrammarTests
 
         Assert.Equal("|"u8.ToArray(), options.MultiBulkDelimiter);
         Assert.Equal("#"u8.ToArray(), options.CommandDelimiter);
-        Assert.Equal(false, options.Raw);
+        Assert.Equal(OutputFormat.Tty, options.Format);
         Assert.True(options.ExitOnError);
         Assert.Equal("out.bin", options.OutputFile);
+    }
+
+    [Theory]
+    [InlineData("--json", OutputFormat.Json)]
+    [InlineData("--quoted-json", OutputFormat.QuotedJson)]
+    [InlineData("--csv", OutputFormat.Csv)]
+    [InlineData("--raw", OutputFormat.Raw)]
+    [InlineData("--no-raw", OutputFormat.Tty)]
+    public void Each_output_format_flag_binds(string flag, OutputFormat expected)
+    {
+        Assert.Equal(expected, Bind(flag, "GET", "k").Format);
+        Assert.Null(Bind("GET", "k").Format);
+    }
+
+    [Fact]
+    public void Quoted_json_implies_json_rather_than_conflicting_with_it()
+    {
+        Assert.Equal(OutputFormat.QuotedJson, Bind("--json", "--quoted-json", "GET", "k").Format);
+    }
+
+    [Theory]
+    [InlineData("--json", "--csv")]
+    [InlineData("--csv", "--raw")]
+    [InlineData("--raw", "--no-raw")]
+    [InlineData("--quoted-json", "--no-raw")]
+    public void Conflicting_output_formats_are_a_usage_error(string first, string second)
+    {
+        // redis-cli lets the last flag silently win. There is no reading of `--csv --json` that
+        // does what the user meant, so redic reports it instead.
+        var parser = new RedicCommandLine();
+        ParseResult result = parser.Parse([first, second, "GET", "k"]);
+
+        Assert.False(parser.TryBind(result, out _, out string error));
+        Assert.Contains(first, error);
+        Assert.Contains(second, error);
     }
 
     [Fact]

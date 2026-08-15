@@ -20,14 +20,13 @@ internal static class OneShotRunner
 
         using var sink = new OutputSink(output, ownsStream: options.OutputFile is not null);
 
-        // Raw is the default whenever the output is not a terminal, and -o always means "give me
-        // the exact bytes".
-        bool raw = options.Raw ?? (options.OutputFile is not null || Console.IsOutputRedirected);
-        bool colors = !raw && !Console.IsOutputRedirected && Environment.GetEnvironmentVariable("NO_COLOR") is null;
+        OutputFormat format = options.ResolveFormat();
+        bool colors = format == OutputFormat.Tty &&
+                      !Console.IsOutputRedirected &&
+                      Environment.GetEnvironmentVariable("NO_COLOR") is null;
 
-        IRespVisitor renderer = raw
-            ? new RawRenderer(sink, options.MultiBulkDelimiter, options.CommandDelimiter)
-            : new TtyRenderer(sink, colors);
+        IRespVisitor renderer = ReplyRenderer.Create(
+            format, sink, colors, options.MultiBulkDelimiter, options.CommandDelimiter);
 
         if (options.Decode is { } decode)
         {
