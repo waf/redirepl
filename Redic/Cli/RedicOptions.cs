@@ -23,6 +23,12 @@ public enum RedicMode
 
     /// <summary><c>--latency-dist</c></summary>
     LatencyDist,
+
+    /// <summary><c>--bigkeys</c></summary>
+    BigKeys,
+
+    /// <summary><c>--memkeys</c>, or <c>--memkeys-samples</c> which implies it.</summary>
+    MemKeys,
 }
 
 /// <summary>The resolved command line (DESIGN.md §6).</summary>
@@ -127,6 +133,12 @@ public sealed class RedicOptions
 
     /// <summary><c>--mono</c>: the greyscale palette for <c>--latency-dist</c>.</summary>
     public bool Mono { get; set; }
+
+    /// <summary>
+    /// <c>--memkeys-samples</c>: how many elements <c>MEMORY USAGE</c> samples. Null omits the
+    /// clause entirely and lets the server decide.
+    /// </summary>
+    public int? MemkeysSamples { get; set; }
 
     /// <summary>
     /// <c>--latency-percentiles</c>, kept as the text the user typed so the labels read back the

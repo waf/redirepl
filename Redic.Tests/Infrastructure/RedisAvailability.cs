@@ -25,6 +25,60 @@ public static class RedisAvailability
 
     private static readonly Lazy<string?> DebugProbe = new(CheckDebugCommand, LazyThreadSafetyMode.ExecutionAndPublication);
 
+    private static readonly Lazy<string?> ScratchProbe = new(CheckScratchDatabase, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>
+    /// A database the tests may <c>FLUSHDB</c>. The keyspace-wide modes (<c>--bigkeys</c>,
+    /// <c>--memkeys</c>) report on a whole database, so they cannot share one with the
+    /// prefix-isolated tests; override with <c>REDIC_TEST_SCRATCH_DB</c>.
+    /// </summary>
+    public static int ScratchDatabase =>
+        int.TryParse(Environment.GetEnvironmentVariable("REDIC_TEST_SCRATCH_DB"), out int db) ? db : 14;
+
+    /// <summary>Null when the scratch database may be flushed, otherwise the reason to skip.</summary>
+    public static string? ScratchSkipReason => ScratchProbe.Value;
+
+    /// <summary>
+    /// Refuses to flush a database that already holds data unless the developer named it
+    /// explicitly — deleting someone's keys is not an acceptable cost for a green test run.
+    /// </summary>
+    private static string? CheckScratchDatabase()
+    {
+        if (SkipReason is not null)
+        {
+            return SkipReason;
+        }
+
+        if (Environment.GetEnvironmentVariable("REDIC_TEST_SCRATCH_DB") is not null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Task.Run(async () =>
+            {
+                await using RespConnection connection = await RespConnection.ConnectAsync(
+                    new ConnectionOptions { Host = Host, Port = Port, Database = ScratchDatabase, ConnectTimeout = 5 },
+                    CancellationToken.None);
+
+                RespValue size = await connection.ExecuteToValueAsync(
+                    [CommandArg.Text("DBSIZE")], CancellationToken.None);
+
+                return size.Integer == 0
+                    ? null
+                    : $"Database {ScratchDatabase} on {Host}:{Port} holds {size.Integer} keys. The keyspace-wide " +
+                      "modes need a database they may FLUSHDB, and this one was not empty. Either an earlier run " +
+                      $"was interrupted (flush db {ScratchDatabase} to continue) or the database is in use — " +
+                      "set REDIC_TEST_SCRATCH_DB to one the tests may own.";
+            }).GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            return $"Could not probe the scratch database: {ex.GetBaseException().Message}";
+        }
+    }
+
     /// <summary>Null when the server is usable, otherwise the reason to skip.</summary>
     public static string? SkipReason => Probe.Value;
 
@@ -135,4 +189,20 @@ public sealed class RegenerationFactAttribute : FactAttribute
 public sealed class RedisDebugTheoryAttribute : TheoryAttribute
 {
     public RedisDebugTheoryAttribute() => Skip = RedisAvailability.DebugSkipReason;
+}
+
+/// <summary>
+/// A <see cref="FactAttribute"/> for the keyspace-wide modes, which need a whole database to
+/// themselves. Skips rather than flushing a database that already holds data.
+/// </summary>
+public sealed class RedisScratchFactAttribute : FactAttribute
+{
+    public RedisScratchFactAttribute() => Skip = RedisAvailability.ScratchSkipReason;
+}
+
+/// <summary>As <see cref="RedisScratchFactAttribute"/>, and also requires <c>redis-cli</c> on PATH.</summary>
+public sealed class RedisScratchCliFactAttribute : FactAttribute
+{
+    public RedisScratchCliFactAttribute() =>
+        Skip = RedisAvailability.ScratchSkipReason ?? RedisCli.SkipReason;
 }

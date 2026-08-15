@@ -63,6 +63,9 @@ internal static class Program
                     return await LatencyRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
                 case RedicMode.LatencyDist:
                     return await LatencyDistRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+                case RedicMode.BigKeys:
+                case RedicMode.MemKeys:
+                    return await BigKeysRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
             }
 
             if (options.Command.Length > 0)

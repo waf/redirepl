@@ -66,6 +66,9 @@ internal sealed class RedicCommandLine
     private readonly Option<bool> _latencyDist = new("--latency-dist") { Description = "Show a coloured latency distribution chart." };
     private readonly Option<bool> _mono = new("--mono") { Description = "Use a greyscale palette for --latency-dist." };
     private readonly Option<string> _latencyPercentiles = new("--latency-percentiles") { Description = "Comma-separated percentiles to report (default 50,99,99.9)." };
+    private readonly Option<bool> _bigKeys = new("--bigkeys") { Description = "Sample the keyspace for the biggest key of each type." };
+    private readonly Option<bool> _memKeys = new("--memkeys") { Description = "As --bigkeys, but measured with MEMORY USAGE." };
+    private readonly Option<int> _memKeysSamples = new("--memkeys-samples") { Description = "Elements MEMORY USAGE samples per key; implies --memkeys." };
     private readonly Option<string> _pattern = new("--pattern") { Description = "Keys pattern for --scan (default: *)." };
     private readonly Option<string> _quotedPattern = new("--quoted-pattern") { Description = "Same as --pattern, but the string can be quoted to pass non-printable bytes." };
     private readonly Option<int> _count = new("--count") { Description = "COUNT option for --scan (default: 10)." };
@@ -144,6 +147,9 @@ internal sealed class RedicCommandLine
         Root.Options.Add(_latencyDist);
         Root.Options.Add(_mono);
         Root.Options.Add(_latencyPercentiles);
+        Root.Options.Add(_bigKeys);
+        Root.Options.Add(_memKeys);
+        Root.Options.Add(_memKeysSamples);
         Root.Options.Add(_pattern);
         Root.Options.Add(_quotedPattern);
         Root.Options.Add(_count);
@@ -479,6 +485,22 @@ internal sealed class RedicCommandLine
                 RedicMode.Latency, "samples latency"));
         }
 
+        if (result.GetValue(_bigKeys))
+        {
+            selected.Add(("--bigkeys", RedicMode.BigKeys, "samples the keyspace"));
+        }
+
+        // --memkeys-samples implies --memkeys, the same way --latency-history implies --latency.
+        if (!TryBindMemkeysSamples(result, options, out error))
+        {
+            return false;
+        }
+
+        if (result.GetValue(_memKeys) || options.MemkeysSamples is not null)
+        {
+            selected.Add(("--memkeys", RedicMode.MemKeys, "samples the keyspace"));
+        }
+
         if (selected.Count > 1)
         {
             error = $"{string.Join(" and ", selected.Select(s => $"'{s.Flag}'"))} are separate modes; " +
@@ -533,6 +555,26 @@ internal sealed class RedicCommandLine
             return false;
         }
 
+        return true;
+    }
+
+    private bool TryBindMemkeysSamples(ParseResult result, RedicOptions options, out string error)
+    {
+        error = "";
+
+        if (result.GetResult(_memKeysSamples) is null)
+        {
+            return true;
+        }
+
+        int samples = result.GetValue(_memKeysSamples);
+        if (samples < 0)
+        {
+            error = "--memkeys-samples value should be positive.";
+            return false;
+        }
+
+        options.MemkeysSamples = samples;
         return true;
     }
 

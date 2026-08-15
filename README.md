@@ -130,6 +130,24 @@ turns validation off entirely. Certificate paths are checked before the connecti
 macOS: .NET's `CipherSuitesPolicy` is not supported on Windows, where redic warns and continues
 rather than failing a command line that works elsewhere.
 
+### Finding big keys
+
+```bash
+redic --bigkeys                    # biggest key of each type, plus per-type totals
+redic --memkeys                    # the same, measured with MEMORY USAGE
+redic --memkeys-samples 5          # implies --memkeys
+```
+
+Both scan the whole keyspace with `SCAN` and report the largest key per type. The scan is
+pipelined — a full batch of `TYPE`s is written before any reply is read, then a full batch of size
+commands — so it stays usable on a large keyspace.
+
+One deliberate deviation: redis-cli prints the summary blocks in the iteration order of an internal
+hash table, which is not stable — the same server with the same keys gives `lists, hashs, streams,
+strings, sets, zsets` in one run and `sets, hashs, lists, streams, strings, zsets` in another.
+redic uses a fixed order, so successive runs can be diffed against each other. Every line is
+otherwise byte-identical, enforced by comparing both binaries' output as line sets.
+
 ### Measuring latency
 
 ```bash
@@ -182,6 +200,7 @@ under `--no-raw`; `--json` and `--csv` do not apply, matching redis-cli.
 `-x` `-X` `-r` `-i` `--raw` `--no-raw` `--json` `--quoted-json` `--csv` `-d` `-D` `-e` `-t`
 `--show-pushes` `-o` `--decode` `--encode` `--scan` `--pattern` `--quoted-pattern` `--count`
 `--stat` `--latency` `--latency-history` `--latency-dist` `--latency-percentiles` `--mono`
+`--bigkeys` `--memkeys` `--memkeys-samples`
 `--tls` `--sni` `--cacert` `--cacertdir` `--insecure` `--cert` `--key` `--tls-ciphers`
 `--tls-ciphersuites` `-3` `--help` `--version`
 
@@ -198,6 +217,11 @@ Integration tests run against a real server (`REDIC_TEST_HOST`, `REDIC_TEST_PORT
 `REDIC_TEST_DB`, default `127.0.0.1:6379` db 15). Each test class uses a unique `t:{guid}:` key
 prefix and deletes only its own keys — never `FLUSHALL`. When no server is reachable, the
 server-dependent tests skip with a message instead of failing.
+
+`--bigkeys` and `--memkeys` report on a *whole* database, so they cannot share one with the
+prefix-isolated tests. They use a scratch database (`REDIC_TEST_SCRATCH_DB`, default 14) which they
+flush before and after each test. If that database already holds data and was not named explicitly,
+those tests skip rather than deleting it.
 
 If `redis-cli` is on `PATH`, the parity suite additionally runs every reply shape through both
 binaries and diffs the exact stdout bytes and exit codes.
