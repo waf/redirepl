@@ -1,0 +1,135 @@
+using Redic.Cli;
+using Redic.Protocol;
+using Redic.Rendering;
+using System.Text;
+
+namespace Redic.Modes;
+
+/// <summary>
+/// Runs a single command (optionally repeated with <c>-r</c>/<c>-i</c>) and renders its replies —
+/// the Phase 1 milestone from DESIGN.md §13.
+/// </summary>
+internal static class OneShotRunner
+{
+    public static async Task<int> RunAsync(RedicOptions options, CancellationToken cancellationToken)
+    {
+        Stream output = options.OutputFile is { } file
+            ? new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.Read)
+            : Console.OpenStandardOutput();
+
+        using var sink = new OutputSink(output, ownsStream: options.OutputFile is not null);
+
+        // Raw is the default whenever the output is not a terminal, and -o always means "give me
+        // the exact bytes".
+        bool raw = options.Raw ?? (options.OutputFile is not null || Console.IsOutputRedirected);
+        bool colors = !raw && !Console.IsOutputRedirected && Environment.GetEnvironmentVariable("NO_COLOR") is null;
+
+        IRespVisitor renderer = raw
+            ? new RawRenderer(sink, options.MultiBulkDelimiter, options.CommandDelimiter)
+            : new TtyRenderer(sink, colors);
+
+        using var stdinPayload = await ReadStdinPayloadAsync(options, cancellationToken).ConfigureAwait(false);
+        if (!TryBuildCommand(options, stdinPayload, out List<CommandArg> args, out string commandError))
+        {
+            Console.Error.WriteLine($"redic: {commandError}");
+            return ExitCodes.Usage;
+        }
+
+        await using RespConnection connection = await RespConnection
+            .ConnectAsync(options.ToConnectionOptions(), cancellationToken)
+            .ConfigureAwait(false);
+
+        // Pushes are shown by default only on a terminal: writing them into redirected output or a
+        // -o file would corrupt the payload.
+        bool showPushes = options.ShowPushes ?? (options.OutputFile is null && !Console.IsOutputRedirected);
+        connection.PushVisitor = showPushes ? new PushPrefixVisitor(renderer, sink) : null;
+
+        // With -e, a top-level error bypasses the renderer entirely and goes to stderr as its bare
+        // message — redis-cli's behaviour, verified against 8.10.0.
+        using var stderrSink = new OutputSink(Console.OpenStandardError());
+        var errorRenderer = new ErrorStreamRenderer(stderrSink);
+        Func<RespType, IRespVisitor> selectVisitor = type =>
+            options.ExitOnError && type.IsError() ? errorRenderer : renderer;
+
+        bool sawError = false;
+        for (long iteration = 0; options.Repeat < 0 || iteration < options.Repeat; iteration++)
+        {
+            if (iteration > 0 && options.Interval > 0)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(options.Interval), cancellationToken).ConfigureAwait(false);
+            }
+
+            RespType type = await connection.ExecuteAsync(args, selectVisitor, cancellationToken).ConfigureAwait(false);
+            sink.Flush();
+
+            if (type.IsError())
+            {
+                sawError = true;
+                if (options.ExitOnError)
+                {
+                    return ExitCodes.Error;
+                }
+            }
+        }
+
+        return sawError && options.ExitOnError ? ExitCodes.Error : ExitCodes.Ok;
+    }
+
+    private static async ValueTask<SpooledPayload?> ReadStdinPayloadAsync(
+        RedicOptions options,
+        CancellationToken cancellationToken)
+    {
+        if (!options.StdinLastArg && options.StdinTag is null)
+        {
+            return null;
+        }
+
+        // Buffered up front because RESP bulk strings are length-prefixed, and because -r re-sends
+        // the same argument. Spills to a temp file past 64 MiB.
+        return await SpooledPayload
+            .CreateAsync(Console.OpenStandardInput(), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static bool TryBuildCommand(
+        RedicOptions options,
+        SpooledPayload? stdin,
+        out List<CommandArg> args,
+        out string error)
+    {
+        args = [];
+        error = "";
+
+        if (options.Command.Length == 0)
+        {
+            error = "no command given.";
+            return false;
+        }
+
+        foreach (string word in options.Command)
+        {
+            args.Add(new CommandArg(Encoding.UTF8.GetBytes(word)));
+        }
+
+        if (stdin is null)
+        {
+            return true;
+        }
+
+        if (options.StdinTag is { } tag)
+        {
+            int index = options.Command.AsSpan().IndexOf(tag);
+            if (index < 0)
+            {
+                error = $"-X tag '{tag}' does not appear in the command.";
+                return false;
+            }
+
+            args[index] = new CommandArg(stdin);
+            return true;
+        }
+
+        args.Add(new CommandArg(stdin));
+        return true;
+    }
+}

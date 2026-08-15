@@ -1,0 +1,84 @@
+using System.CommandLine;
+using System.CommandLine.Parsing;
+using Redic.Cli;
+using Redic.Modes;
+using Redic.Protocol;
+
+namespace Redic;
+
+internal static class Program
+{
+    private static async Task<int> Main(string[] args)
+    {
+        using var interrupt = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) =>
+        {
+            e.Cancel = true;
+            interrupt.Cancel();
+        };
+
+        var parser = new RedicCommandLine();
+        ParseResult parseResult = parser.Parse(args);
+
+        if (parseResult.Errors.Count > 0)
+        {
+            foreach (ParseError parseError in parseResult.Errors)
+            {
+                Console.Error.WriteLine($"redic: {parseError.Message}");
+            }
+
+            return ExitCodes.Usage;
+        }
+
+        // --help, --version and the [suggest] directive all bind an action; let the library run it.
+        if (parseResult.Action is not null)
+        {
+            return parseResult.Invoke();
+        }
+
+        if (!parser.TryBind(parseResult, out RedicOptions options, out string bindError))
+        {
+            Console.Error.WriteLine($"redic: {bindError}");
+            return ExitCodes.Usage;
+        }
+
+        if (options.Password is not null && options.PasswordCameFromCommandLine && !options.NoAuthWarning)
+        {
+            Console.Error.WriteLine(
+                "Warning: Using a password with '-a' or '-u' option on the command line interface may not be safe.");
+        }
+
+        if (options.Command.Length == 0)
+        {
+            Console.Error.WriteLine(
+                "redic: the interactive REPL arrives in Phase 2. For now, pass a command, e.g. `redic GET mykey`.");
+            return ExitCodes.Usage;
+        }
+
+        try
+        {
+            return await OneShotRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+        }
+        catch (RedicConnectionException ex)
+        {
+            Console.Error.WriteLine($"redic: {ex.Message}");
+            return ExitCodes.ConnectionFailure;
+        }
+        catch (RespProtocolException ex)
+        {
+            Console.Error.WriteLine($"redic: protocol error: {ex.Message}");
+            return ExitCodes.ConnectionFailure;
+        }
+        catch (OperationCanceledException) when (interrupt.IsCancellationRequested)
+        {
+            // Ctrl+C. System.CommandLine swallows this into a bare exit code (dotnet/command-line-api#2808),
+            // so it is handled here instead.
+            return 130;
+        }
+        catch (IOException ex)
+        {
+            Console.Error.WriteLine($"redic: {ex.Message}");
+            return ExitCodes.Error;
+        }
+    }
+}

@@ -1,0 +1,313 @@
+using System.CommandLine;
+using System.CommandLine.Help;
+using System.Text;
+
+namespace Redic.Cli;
+
+/// <summary>
+/// redis-cli-compatible argument parsing built on System.CommandLine 3.0-preview
+/// (DESIGN.md §6.1).
+/// </summary>
+/// <remarks>
+/// The whole grammar hangs off <see cref="Argument{T}.CaptureRemainingTokens"/>: once the first
+/// positional token is seen, every later token is taken verbatim. That is what makes
+/// <c>redic GET -h</c>, <c>redic LPUSH mylist -5</c> and a trailing literal <c>--</c> behave the
+/// way redis-cli does, while leading options still parse normally.
+/// </remarks>
+internal sealed class RedicCommandLine
+{
+    private readonly Option<string> _host = new("-h") { Description = "Server hostname (default 127.0.0.1)." };
+    private readonly Option<int> _port = new("-p") { Description = "Server port (default 6379)." };
+    private readonly Option<string> _socket = new("-s") { Description = "Server socket (overrides hostname and port)." };
+    private readonly Option<int> _database = new("-n") { Description = "Database number." };
+    private readonly Option<string> _password = new("-a") { Description = "Password to use when connecting." };
+    private readonly Option<string> _user = new("--user") { Description = "Used to send ACL style 'AUTH username pass'." };
+    private readonly Option<string> _pass = new("--pass") { Description = "Alias of -a." };
+    private readonly Option<bool> _askPass = new("--askpass") { Description = "Force prompting for the password." };
+    private readonly Option<bool> _noAuthWarning = new("--no-auth-warning") { Description = "Don't show warning when using a password on the command line." };
+    private readonly Option<string> _uri = new("-u") { Description = "Server URI, e.g. redis://user:pass@host:port/db." };
+    private readonly Option<string> _clientName = new("--name") { Description = "Set the client name for this connection." };
+    private readonly Option<bool> _stdinLastArg = new("-x") { Description = "Read the last argument from STDIN." };
+    private readonly Option<string> _stdinTag = new("-X") { Description = "Read the argument matching <tag> from STDIN." };
+    private readonly Option<long> _repeat = new("-r") { Description = "Execute the command N times (-1 for forever)." };
+    private readonly Option<double> _interval = new("-i") { Description = "Wait <seconds> between repetitions." };
+    private readonly Option<bool> _raw = new("--raw") { Description = "Use raw formatting for replies." };
+    private readonly Option<bool> _noRaw = new("--no-raw") { Description = "Force formatted output even when STDOUT is not a tty." };
+    private readonly Option<string> _multiBulkDelimiter = new("-d") { Description = "Delimiter between response elements (default \\n)." };
+    private readonly Option<string> _commandDelimiter = new("-D") { Description = "Delimiter between responses (default \\n)." };
+    private readonly Option<bool> _exitOnError = new("-e") { Description = "Return exit code 1 if the command returns an error reply." };
+    private readonly Option<double> _connectTimeout = new("-t") { Description = "Server connection timeout in seconds." };
+    private readonly Option<string> _showPushes = new("--show-pushes") { Description = "Whether to print RESP3 push messages (yes|no)." };
+    private readonly Option<string> _outputFile = new("-o") { Description = "redic extension: stream the reply payload to <file>." };
+    private readonly Option<bool> _resp2 = new("-2") { Description = "Not supported: redic speaks RESP3 only." };
+    private readonly Option<bool> _resp3 = new("-3") { Description = "Use RESP3 (already the default; accepted for redis-cli compatibility)." };
+    private readonly Option<bool> _tls = new("--tls") { Description = "Establish a secure TLS connection (not implemented yet)." };
+
+    private readonly Argument<string[]> _command = new("cmd")
+    {
+        Description = "Command and arguments to run. Everything after the first word is taken verbatim.",
+        Arity = ArgumentArity.ZeroOrMore,
+        CaptureRemainingTokens = true,
+    };
+
+    public RedicCommandLine()
+    {
+        Root = new RootCommand("redic — a Redis/Valkey command-line client with RESP3, streaming and codecs.");
+
+        // redis-cli owns -h for the host, so take it away from the built-in help option first.
+        foreach (HelpOption help in Root.Options.OfType<HelpOption>())
+        {
+            help.Aliases.Remove("-h");
+        }
+
+        // redis-cli's -v prints the version; alias it onto the built-in option rather than
+        // competing with it.
+        foreach (VersionOption version in Root.Options.OfType<VersionOption>())
+        {
+            version.Aliases.Add("-v");
+        }
+
+        _host.DefaultValueFactory = _ => "127.0.0.1";
+        _port.DefaultValueFactory = _ => 6379;
+        _repeat.DefaultValueFactory = _ => 1;
+
+        Root.Options.Add(_host);
+        Root.Options.Add(_port);
+        Root.Options.Add(_socket);
+        Root.Options.Add(_database);
+        Root.Options.Add(_password);
+        Root.Options.Add(_user);
+        Root.Options.Add(_pass);
+        Root.Options.Add(_askPass);
+        Root.Options.Add(_noAuthWarning);
+        Root.Options.Add(_uri);
+        Root.Options.Add(_clientName);
+        Root.Options.Add(_stdinLastArg);
+        Root.Options.Add(_stdinTag);
+        Root.Options.Add(_repeat);
+        Root.Options.Add(_interval);
+        Root.Options.Add(_raw);
+        Root.Options.Add(_noRaw);
+        Root.Options.Add(_multiBulkDelimiter);
+        Root.Options.Add(_commandDelimiter);
+        Root.Options.Add(_exitOnError);
+        Root.Options.Add(_connectTimeout);
+        Root.Options.Add(_showPushes);
+        Root.Options.Add(_outputFile);
+        Root.Options.Add(_resp2);
+        Root.Options.Add(_resp3);
+        Root.Options.Add(_tls);
+        Root.Arguments.Add(_command);
+    }
+
+    public RootCommand Root { get; }
+
+    /// <summary>
+    /// Redis keys and values routinely start with <c>@</c>, so response-file expansion must be off;
+    /// POSIX bundling is disabled alongside it to avoid <c>-xyz</c> surprises.
+    /// </summary>
+    public static ParserConfiguration Configuration { get; } = new()
+    {
+        ResponseFileTokenReplacer = null,
+        EnablePosixBundling = false,
+    };
+
+    public ParseResult Parse(IReadOnlyList<string> args) => Root.Parse(args, Configuration);
+
+    /// <summary>
+    /// Converts a successful parse into <see cref="RedicOptions"/>.
+    /// </summary>
+    /// <remarks>
+    /// Callers must check <see cref="ParseResult.Errors"/> first: <c>GetValue</c> throws on
+    /// conversion errors.
+    /// </remarks>
+    public bool TryBind(ParseResult result, out RedicOptions options, out string error)
+    {
+        options = new RedicOptions();
+        error = "";
+
+        if (result.GetValue(_resp2))
+        {
+            error = "redic speaks RESP3 only and does not support -2. Use redis-cli for RESP2 servers.";
+            return false;
+        }
+
+        string[] command = result.GetValue(_command) ?? [];
+
+        // A leading '--' is the standard separator; strip it so it isn't sent as a command word.
+        if (command.Length > 0 && command[0] == "--")
+        {
+            command = command[1..];
+        }
+
+        // CaptureRemainingTokens means an unknown leading option silently becomes the command name,
+        // so reject that explicitly the way redis-cli rejects unrecognised options.
+        if (command.Length > 0 && command[0].StartsWith('-') && command[0].Length > 1)
+        {
+            error = $"Unrecognized option or bad number of args for: '{command[0]}'";
+            return false;
+        }
+
+        options.Command = command;
+
+        if (result.GetValue(_uri) is { } uri && !RedisUri.TryApply(uri, options, out error))
+        {
+            return false;
+        }
+
+        // Explicit flags win over anything the URI supplied.
+        if (result.GetResult(_host) is { Implicit: false })
+        {
+            options.Host = result.GetValue(_host)!;
+        }
+
+        if (result.GetResult(_port) is { Implicit: false })
+        {
+            options.Port = result.GetValue(_port);
+        }
+
+        if (result.GetResult(_database) is not null)
+        {
+            options.Database = result.GetValue(_database);
+        }
+
+        options.UnixSocket = result.GetValue(_socket) ?? options.UnixSocket;
+        options.ClientName = result.GetValue(_clientName) ?? options.ClientName;
+        options.UseTls |= result.GetValue(_tls);
+
+        if ((result.GetValue(_password) ?? result.GetValue(_pass)) is { } password)
+        {
+            options.Password = password;
+            options.PasswordCameFromCommandLine = true;
+        }
+
+        if (result.GetValue(_user) is { } user)
+        {
+            options.User = user;
+        }
+
+        options.NoAuthWarning = result.GetValue(_noAuthWarning);
+
+        if (result.GetValue(_askPass))
+        {
+            options.Password = ReadPasswordFromConsole();
+            options.PasswordCameFromCommandLine = false;
+        }
+        else if (options.Password is null)
+        {
+            options.Password =
+                Environment.GetEnvironmentVariable("REDIC_AUTH") ??
+                Environment.GetEnvironmentVariable("REDISCLI_AUTH");
+        }
+
+        options.StdinLastArg = result.GetValue(_stdinLastArg);
+        options.StdinTag = result.GetValue(_stdinTag);
+        options.Repeat = result.GetValue(_repeat);
+        options.Interval = result.GetValue(_interval);
+        options.ExitOnError = result.GetValue(_exitOnError);
+        options.ConnectTimeout = result.GetValue(_connectTimeout);
+        options.OutputFile = result.GetValue(_outputFile);
+
+        if (result.GetValue(_multiBulkDelimiter) is { } multiBulk)
+        {
+            options.MultiBulkDelimiter = Encoding.UTF8.GetBytes(multiBulk);
+        }
+
+        if (result.GetValue(_commandDelimiter) is { } commandDelimiter)
+        {
+            options.CommandDelimiter = Encoding.UTF8.GetBytes(commandDelimiter);
+        }
+        else if (options.OutputFile is not null)
+        {
+            // -o is defined as `--raw -D "" > file` (DESIGN.md §9.2), so the reply terminator is
+            // dropped and the file holds exactly the value bytes.
+            options.CommandDelimiter = [];
+        }
+
+        if (result.GetValue(_noRaw))
+        {
+            options.Raw = false;
+        }
+        else if (result.GetValue(_raw))
+        {
+            options.Raw = true;
+        }
+
+        if (result.GetValue(_showPushes) is { } showPushes)
+        {
+            if (!TryParseYesNo(showPushes, out bool show))
+            {
+                error = $"--show-pushes expects 'yes' or 'no', got '{showPushes}'.";
+                return false;
+            }
+
+            options.ShowPushes = show;
+        }
+
+        if (options.StdinLastArg && options.StdinTag is not null)
+        {
+            error = "-x and -X cannot be combined.";
+            return false;
+        }
+
+        if (options.Repeat == 0)
+        {
+            error = "-r expects a non-zero repeat count (use -1 to repeat forever).";
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryParseYesNo(string value, out bool result)
+    {
+        switch (value.ToLowerInvariant())
+        {
+            case "yes":
+            case "y":
+            case "true":
+            case "1":
+                result = true;
+                return true;
+            case "no":
+            case "n":
+            case "false":
+            case "0":
+                result = false;
+                return true;
+            default:
+                result = false;
+                return false;
+        }
+    }
+
+    private static string ReadPasswordFromConsole()
+    {
+        Console.Error.Write("Enter password: ");
+        var password = new StringBuilder();
+        while (true)
+        {
+            ConsoleKeyInfo key = Console.ReadKey(intercept: true);
+            if (key.Key == ConsoleKey.Enter)
+            {
+                Console.Error.WriteLine();
+                return password.ToString();
+            }
+
+            if (key.Key == ConsoleKey.Backspace)
+            {
+                if (password.Length > 0)
+                {
+                    password.Length--;
+                }
+
+                continue;
+            }
+
+            if (!char.IsControl(key.KeyChar))
+            {
+                password.Append(key.KeyChar);
+            }
+        }
+    }
+}

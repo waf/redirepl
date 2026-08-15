@@ -1,0 +1,222 @@
+using System.CommandLine;
+using Redic.Cli;
+
+namespace Redic.Tests;
+
+/// <summary>
+/// The redis-cli argument grammar (DESIGN.md §6.1). These are in-process parser tests, so they
+/// pin the behaviours that <c>Argument.CaptureRemainingTokens</c> is relied on for.
+/// </summary>
+public sealed class CommandLineGrammarTests
+{
+    [Fact]
+    public void Leading_options_bind_and_the_rest_becomes_the_command()
+    {
+        RedicOptions options = Bind("-h", "myhost", "-p", "6380", "GET", "key");
+
+        Assert.Equal("myhost", options.Host);
+        Assert.Equal(6380, options.Port);
+        Assert.Equal(["GET", "key"], options.Command);
+    }
+
+    [Fact]
+    public void Dash_h_binds_to_host_not_help()
+    {
+        ParseResult result = new RedicCommandLine().Parse(["-h", "myhost", "PING"]);
+
+        Assert.Empty(result.Errors);
+        Assert.Null(result.Action);
+    }
+
+    [Theory]
+    // Everything after the first positional is taken verbatim, exactly like redis-cli.
+    [InlineData(new[] { "GET", "-h" }, new[] { "GET", "-h" })]
+    [InlineData(new[] { "LPUSH", "mylist", "-5" }, new[] { "LPUSH", "mylist", "-5" })]
+    [InlineData(new[] { "SET", "k", "--decode" }, new[] { "SET", "k", "--decode" })]
+    [InlineData(new[] { "SET", "k", "--" }, new[] { "SET", "k", "--" })]
+    [InlineData(new[] { "SET", "k", "-p", "1" }, new[] { "SET", "k", "-p", "1" })]
+    public void Option_lookalikes_after_the_command_are_captured_verbatim(string[] args, string[] expected)
+    {
+        RedicOptions options = Bind(args);
+
+        Assert.Equal(expected, options.Command);
+        Assert.Equal(6379, options.Port);
+    }
+
+    [Fact]
+    public void At_prefixed_arguments_survive_because_response_files_are_disabled()
+    {
+        RedicOptions options = Bind("SET", "@key", "@value");
+
+        Assert.Equal(["SET", "@key", "@value"], options.Command);
+    }
+
+    [Fact]
+    public void A_leading_double_dash_separator_is_stripped()
+    {
+        RedicOptions options = Bind("-p", "6380", "--", "GET", "key");
+
+        Assert.Equal(6380, options.Port);
+        Assert.Equal(["GET", "key"], options.Command);
+    }
+
+    [Fact]
+    public void A_leading_unknown_option_is_a_usage_error()
+    {
+        var parser = new RedicCommandLine();
+        ParseResult result = parser.Parse(["--badopt", "GET", "k"]);
+
+        Assert.Empty(result.Errors);
+        Assert.False(parser.TryBind(result, out _, out string error));
+        Assert.Contains("--badopt", error);
+    }
+
+    [Fact]
+    public void Resp2_is_rejected_with_a_pointer_to_redis_cli()
+    {
+        var parser = new RedicCommandLine();
+        ParseResult result = parser.Parse(["-2", "PING"]);
+
+        Assert.False(parser.TryBind(result, out _, out string error));
+        Assert.Contains("RESP3 only", error);
+        Assert.Contains("redis-cli", error);
+    }
+
+    [Fact]
+    public void Resp3_is_accepted_as_a_no_op_since_it_is_already_the_default()
+    {
+        RedicOptions options = Bind("-3", "PING");
+
+        Assert.Equal(["PING"], options.Command);
+    }
+
+    [Fact]
+    public void Conversion_errors_are_reported_before_binding()
+    {
+        ParseResult result = new RedicCommandLine().Parse(["-p", "not-a-number", "PING"]);
+
+        Assert.NotEmpty(result.Errors);
+    }
+
+    [Fact]
+    public void Help_and_version_bind_an_action_for_the_library_to_run()
+    {
+        Assert.NotNull(new RedicCommandLine().Parse(["--help"]).Action);
+        Assert.NotNull(new RedicCommandLine().Parse(["--version"]).Action);
+        Assert.NotNull(new RedicCommandLine().Parse(["-v"]).Action);
+    }
+
+    [Theory]
+    [InlineData("redis://localhost", "localhost", 6379, 0, null, null)]
+    [InlineData("redis://localhost:6380", "localhost", 6380, 0, null, null)]
+    [InlineData("redis://localhost:6380/3", "localhost", 6380, 3, null, null)]
+    [InlineData("redis://alice:s3cret@localhost:6380/2", "localhost", 6380, 2, "alice", "s3cret")]
+    [InlineData("redis://:justapass@localhost", "localhost", 6379, 0, null, "justapass")]
+    public void Uri_parsing(string uri, string host, int port, int database, string? user, string? password)
+    {
+        RedicOptions options = Bind("-u", uri, "PING");
+
+        Assert.Equal(host, options.Host);
+        Assert.Equal(port, options.Port);
+        Assert.Equal(database, options.Database);
+        Assert.Equal(user, options.User);
+        Assert.Equal(password, options.Password);
+    }
+
+    [Fact]
+    public void Uri_percent_encoding_is_decoded()
+    {
+        RedicOptions options = Bind("-u", "redis://user:p%40ss%3Aword@localhost", "PING");
+
+        Assert.Equal("p@ss:word", options.Password);
+    }
+
+    [Fact]
+    public void Rediss_uri_selects_tls()
+    {
+        RedicOptions options = Bind("-u", "rediss://localhost", "PING");
+
+        Assert.True(options.UseTls);
+    }
+
+    [Fact]
+    public void Uri_query_parameters_are_rejected()
+    {
+        var parser = new RedicCommandLine();
+        ParseResult result = parser.Parse(["-u", "redis://localhost?timeout=5", "PING"]);
+
+        Assert.False(parser.TryBind(result, out _, out string error));
+        Assert.Contains("query parameters", error);
+    }
+
+    [Fact]
+    public void Explicit_flags_win_over_the_uri()
+    {
+        RedicOptions options = Bind("-u", "redis://uri-host:1234", "-h", "flag-host", "PING");
+
+        Assert.Equal("flag-host", options.Host);
+        Assert.Equal(1234, options.Port);
+    }
+
+    [Fact]
+    public void Delimiters_and_output_flags_bind()
+    {
+        RedicOptions options = Bind("-d", "|", "-D", "#", "--no-raw", "-e", "-o", "out.bin", "GET", "k");
+
+        Assert.Equal("|"u8.ToArray(), options.MultiBulkDelimiter);
+        Assert.Equal("#"u8.ToArray(), options.CommandDelimiter);
+        Assert.Equal(false, options.Raw);
+        Assert.True(options.ExitOnError);
+        Assert.Equal("out.bin", options.OutputFile);
+    }
+
+    [Fact]
+    public void Dash_o_implies_an_empty_reply_terminator_unless_dash_capital_d_is_given()
+    {
+        Assert.Empty(Bind("-o", "out.bin", "GET", "k").CommandDelimiter);
+        Assert.Equal("#"u8.ToArray(), Bind("-o", "out.bin", "-D", "#", "GET", "k").CommandDelimiter);
+        Assert.Equal("\n"u8.ToArray(), Bind("GET", "k").CommandDelimiter);
+    }
+
+    [Fact]
+    public void Show_pushes_accepts_yes_and_no_and_rejects_anything_else()
+    {
+        Assert.True(Bind("--show-pushes", "yes", "PING").ShowPushes);
+        Assert.False(Bind("--show-pushes", "no", "PING").ShowPushes);
+        Assert.Null(Bind("PING").ShowPushes);
+
+        var parser = new RedicCommandLine();
+        ParseResult result = parser.Parse(["--show-pushes", "maybe", "PING"]);
+        Assert.False(parser.TryBind(result, out _, out string error));
+        Assert.Contains("--show-pushes", error);
+    }
+
+    [Fact]
+    public void Stdin_flags_are_mutually_exclusive()
+    {
+        var parser = new RedicCommandLine();
+        ParseResult result = parser.Parse(["-x", "-X", "tag", "SET", "k", "tag"]);
+
+        Assert.False(parser.TryBind(result, out _, out string error));
+        Assert.Contains("-x and -X", error);
+    }
+
+    [Fact]
+    public void Repeat_and_interval_bind()
+    {
+        RedicOptions options = Bind("-r", "-1", "-i", "0.25", "PING");
+
+        Assert.Equal(-1, options.Repeat);
+        Assert.Equal(0.25, options.Interval);
+    }
+
+    private static RedicOptions Bind(params string[] args)
+    {
+        var parser = new RedicCommandLine();
+        ParseResult result = parser.Parse(args);
+
+        Assert.Empty(result.Errors.Select(e => e.Message));
+        Assert.True(parser.TryBind(result, out RedicOptions options, out string error), error);
+        return options;
+    }
+}

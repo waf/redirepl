@@ -1,0 +1,26 @@
+## .NET build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+artifacts/
+*.user
+*.suo
+
+## IDE
+.vs/
+.idea/
+*.swp
+
+## Test / coverage output
+TestResults/
+coverage*.json
+coverage*.xml
+*.coverage
+
+## Claude Code machine-local state
+.claude/scheduled_tasks.lock
+
+## Local scratch
+*.rdb
+*.tmp

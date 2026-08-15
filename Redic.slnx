@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Redic.Tests/Redic.Tests.csproj" />
+  <Project Path="Redic/Redic.csproj" />
+</Solution>
