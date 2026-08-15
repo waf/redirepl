@@ -3,6 +3,8 @@ using System.CommandLine.Parsing;
 using Redic.Cli;
 using Redic.Modes;
 using Redic.Protocol;
+using Redic.Rendering;
+using Redic.Repl;
 
 namespace Redic;
 
@@ -48,16 +50,11 @@ internal static class Program
                 "Warning: Using a password with '-a' or '-u' option on the command line interface may not be safe.");
         }
 
-        if (options.Command.Length == 0)
-        {
-            Console.Error.WriteLine(
-                "redic: the interactive REPL arrives in Phase 2. For now, pass a command, e.g. `redic GET mykey`.");
-            return ExitCodes.Usage;
-        }
-
         try
         {
-            return await OneShotRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+            return options.Command.Length == 0
+                ? await RunReplAsync(options, interrupt.Token).ConfigureAwait(false)
+                : await OneShotRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
         }
         catch (RedicConnectionException ex)
         {
@@ -80,5 +77,22 @@ internal static class Program
             Console.Error.WriteLine($"redic: {ex.Message}");
             return ExitCodes.Error;
         }
+    }
+
+    private static async Task<int> RunReplAsync(RedicOptions options, CancellationToken cancellationToken)
+    {
+        if (Console.IsInputRedirected)
+        {
+            Console.Error.WriteLine(
+                "redic: reading commands from a pipe is not supported yet (planned for Phase 4). " +
+                "Pass a command as arguments instead, e.g. `redic GET mykey`.");
+            return ExitCodes.Usage;
+        }
+
+        using var sink = new OutputSink(Console.OpenStandardOutput());
+        bool colors = !Console.IsOutputRedirected && Environment.GetEnvironmentVariable("NO_COLOR") is null;
+
+        await using var session = new ReplSession(options, sink, colors);
+        return await session.RunAsync(cancellationToken).ConfigureAwait(false);
     }
 }

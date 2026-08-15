@@ -20,4 +20,10 @@
     <InternalsVisibleTo Include="Redic.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Fallback command table for servers without COMMAND DOCS (DESIGN.md D3). Regenerate with
+         the RegenerateEmbeddedCommands test. -->
+    <EmbeddedResource Include="Metadata\commands.json" LogicalName="Redic.Metadata.commands.json" />
+  </ItemGroup>
+
 </Project>

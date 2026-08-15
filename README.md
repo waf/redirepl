@@ -8,16 +8,38 @@ See [DESIGN.md](DESIGN.md) for the full design and rationale.
 
 ## Status
 
-**Phase 1 complete** — protocol core and one-shot mode.
+**Phases 1–2 complete** — protocol core, one-shot mode, and the interactive REPL.
 
 | Phase | Scope | State |
 |---|---|---|
 | 1 | RESP3 protocol layer, streaming bodies, TTY/raw renderers, one-shot CLI | **done** |
-| 2 | Interactive REPL (PrettyPrompt), `COMMAND DOCS` metadata, completions, TLS | not started |
-| 3 | Codec pipelines (`--decode`/`--encode`, `\| chain`, `> file`) | not started |
-| 4 | SUBSCRIBE/MONITOR modes, `--json`/`--csv`, `--scan`, stdin batch mode | not started |
+| 2 | Interactive REPL, `COMMAND DOCS` metadata + embedded fallback, completions | **done** |
+| 3 | Codec pipelines (`--decode`/`--encode`, `\| chain`, `> file`, `:decode`) | not started |
+| 4 | SUBSCRIBE/MONITOR modes, `--json`/`--csv`, `--scan`, stdin batch mode, TLS | not started |
 
-Running `redic` with no command currently reports that the REPL arrives in Phase 2.
+### The REPL
+
+Run `redic` with no command to get an interactive prompt:
+
+- **Completion** of command names, container subcommands (`CLIENT ` → `LIST`, `GETNAME`, …) and
+  keyword arguments (`SET k v ` → `NX`, `EX`, `KEEPTTL`, …), with a documentation pane showing
+  syntax, summary, version and complexity. Driven by the connected server's `COMMAND DOCS`, so
+  module and Valkey-specific commands complete without a redic release.
+- **Hints**: an overload pane showing the full syntax with the current argument highlighted.
+  Toggle with `:set hints off`.
+- **Highlighting**: known commands green, unknown red, quoted strings yellow, numbers cyan,
+  recognised keywords magenta.
+- **Multi-line editing**: Enter submits, but an unbalanced quote inserts a newline instead, so a
+  long value can span lines. Shift+Enter always inserts a newline.
+- **Client-side commands**: `HELP <command>`, `HELP @<group>`, `CONNECT`, `CLEAR`, `QUIT`/`EXIT`,
+  and a `5 INCR x` repeat prefix.
+- **F1** opens the current command's documentation (redis.io, or valkey.io when connected to Valkey).
+- **Ctrl+D** on an empty line exits; **Ctrl+C** clears the line, or abandons a running command.
+- History persists to `REDIC_HISTFILE` (default `~/.redic_history`).
+
+Not yet implemented from the REPL design: key-position completion via a bounded `SCAN`
+(`:set complete-keys on`), and the modes that leave the prompt — `SUBSCRIBE`, `MONITOR` and
+blocking commands — which are Phase 4.
 
 ### Implemented flags
 
@@ -83,6 +105,10 @@ corrupt a payload.
 
 **`-o <file>`** is a redic extension: stream the reply payload to a file, binary-safe regardless of
 tty. It implies `--raw -D ""`, so the file holds exactly the value bytes.
+
+**Enter always submits.** PrettyPrompt binds Enter to *commit completion* as well as *submit*, so
+an open completion list would swallow the first Enter and a typed-out command would need two
+presses. redic binds completion commit to Tab only.
 
 **Auth failures are fatal.** `AUTH` is folded into the `HELLO 3` handshake, so bad credentials fail
 the connection. redis-cli sends `AUTH` separately, prints `AUTH failed: …` and carries on with an

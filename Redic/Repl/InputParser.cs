@@ -74,6 +74,19 @@ public static class InputParser
     /// </summary>
     /// <param name="errorPosition">Index at which parsing failed, or -1.</param>
     public static bool TryTokenize(string line, out List<InputToken> tokens, out int errorPosition)
+        => Tokenize(line, tolerant: false, out tokens, out errorPosition);
+
+    /// <summary>
+    /// Tokenizes a line that is still being typed, so <c>GET "my ke</c> yields a partial token
+    /// instead of failing. Used for completion and highlighting, never for execution.
+    /// </summary>
+    public static IReadOnlyList<InputToken> TokenizeForEditing(string line)
+    {
+        Tokenize(line, tolerant: true, out List<InputToken> tokens, out _);
+        return tokens;
+    }
+
+    private static bool Tokenize(string line, bool tolerant, out List<InputToken> tokens, out int errorPosition)
     {
         tokens = [];
         errorPosition = -1;
@@ -102,7 +115,14 @@ public static class InputParser
 
             if (!TryReadToken(line, ref i, value, out errorPosition))
             {
-                return false;
+                if (!tolerant)
+                {
+                    return false;
+                }
+
+                // Keep whatever was decoded before the line ran out, spanning to end of input.
+                tokens.Add(new InputToken(value.ToArray(), start, line.Length - start, kind));
+                return true;
             }
 
             tokens.Add(new InputToken(value.ToArray(), start, i - start, kind));

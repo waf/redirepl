@@ -8,6 +8,7 @@ namespace Redic.Metadata;
 public sealed class CommandInfo
 {
     private string? _syntax;
+    private IReadOnlyList<string>? _tokens;
 
     /// <summary>
     /// Canonical upper-case name. Subcommands keep the wire form with a pipe, e.g. <c>CLIENT|LIST</c>.
@@ -47,6 +48,31 @@ public sealed class CommandInfo
     /// <c>SET key value [NX|XX] [GET] [EX seconds|PX milliseconds|KEEPTTL]</c>.
     /// </summary>
     public string Syntax => _syntax ??= BuildSyntax();
+
+    /// <summary>
+    /// Every literal keyword this command accepts (<c>NX</c>, <c>EX</c>, <c>WITHSCORES</c>, …),
+    /// deduplicated — the candidates for argument-position completion (DESIGN.md §8.2).
+    /// </summary>
+    public IReadOnlyList<string> Tokens => _tokens ??= BuildTokens();
+
+    private IReadOnlyList<string> BuildTokens()
+    {
+        var tokens = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (CommandArgument argument in Arguments)
+        {
+            foreach (string token in argument.EnumerateTokens())
+            {
+                if (token.Length > 0 && seen.Add(token))
+                {
+                    tokens.Add(token);
+                }
+            }
+        }
+
+        tokens.Sort(StringComparer.Ordinal);
+        return tokens;
+    }
 
     private string BuildSyntax()
     {
