@@ -523,6 +523,9 @@ redis-cli behaves the same for blocked commands).
   yellow, numbers cyan, option tokens (matched `pure-token`s) magenta, meta-commands dim.
 - **`TransformKeyPressAsync`**: Enter submits unless quotes are unbalanced → insert newline
   (multi-line editing of long commands, a genuine improvement over redis-cli).
+- Accepted behavior (Phase 2): Enter also commits the highlighted completion when the list is
+  open (PrettyPrompt's default, kept deliberately) — a command typed out in full while the list
+  is open takes a second Enter to submit. Documented in README.
 - **`GetKeyPressCallbacks`**: `F1` → open `https://redis.io/commands/<cmd>` in browser,
   `Ctrl+D` on empty line → exit. (Pattern lifted from CSharpRepl.)
 - History: PrettyPrompt persistent history (base64-per-line, multiline-safe, deduped, capped
@@ -685,10 +688,17 @@ Per project owner preference: integration tests against the real local server
   tokens after the first positional captured verbatim (`GET -h`, `LPUSH l -5`), `@`-prefixed
   keys survive (response files disabled), `-h` binds to host not help, leading-unknown-option
   validator fires, `Errors`-before-`GetValue` discipline.
-- **REPL tests**: PrettyPrompt supports an injectable `IConsole` — drive `RedicPromptCallbacks`
-  directly for completion/overload/highlight assertions (which completions at `"SET k v E"`,
-  argument index at caret, etc.) against a live `COMMAND DOCS` load. Full-terminal emulation is
-  not required.
+- **REPL tests** (as built in Phase 2): `RunAsync` takes an optional `IConsole` seam, so a
+  `FakeConsole` drives the *real* PrettyPrompt loop — testing the integration, not just
+  dispatch (this caught the Enter/completion-commit interaction). Gotcha for future fakes: the
+  fake must report `KeyAvailable = false`, or PrettyPrompt treats a key burst as pasted text
+  and Enter never submits. Plus direct `RedicPromptCallbacks` assertions
+  (completions/overloads/highlighting) against a live `COMMAND DOCS` load.
+- **Input-parser differential tests**: the REPL tokenizer (reimplementation of redis
+  `sdssplitargs`, `byte[]` tokens for binary safety) is verified against redis-cli *itself* —
+  each quoting/escape case is piped through redis-cli's interactive parser using `ECHO` in raw
+  mode and the argument bytes hex-compared (`InputParserParityTests`). Keep this suite
+  mandatory for any tokenizer change.
 - **Format parity harness** (optional but valuable): if `redis-cli` is available on PATH, run
   the same command through both binaries and diff output for a matrix of replies.
 
@@ -707,10 +717,16 @@ Each phase ends green on integration tests and runnable end-to-end.
   500 MB SET 2.3 s, 500 MB GET-to-file 0.8 s, 625 KB allocated reading 100 MB.
   Untested: `-s` Unix socket (implemented; local server is TCP-only — cover when a socket
   server is available, e.g. WSL).
-- **Phase 2 — REPL.** PrettyPrompt session, quoting parser, prompt states, history, HELP/
-  CONNECT/CLEAR/repeat-prefix, COMMAND DOCS metadata + embedded fallback (build-time generator
-  checking in a snapshot), completions + overload pane + highlighting + F1.
-  *Milestone: interactive parity feel with redis-cli, better completion.*
+- **Phase 2 — REPL. ✅ DONE 2026-08-15.** PrettyPrompt session (`IConsole` test seam), binary-
+  safe `sdssplitargs` tokenizer (differential-tested against redis-cli via ECHO), prompt states
+  (`[db]`/`(TX)`), history, HELP/HELP @group/CONNECT/CLEAR/repeat-prefix/F1/Ctrl+D, Ctrl+C
+  abandon-and-reconnect, COMMAND DOCS → argument tree/subcommands/syntax renderer + 233 KB
+  embedded snapshot fallback (regenerate: `REDIC_REGENERATE_COMMANDS=1`), completions with docs
+  pane + overload hints + highlighting. 341 tests green. Deferred within-phase (per §8.2/§13):
+  key-position completion via bounded SCAN; SUBSCRIBE/MONITOR/blocking modes are Phase 4.
+  Syntax-renderer defects found by dogfooding over gnarly commands (BITFIELD/SORT block
+  keywords, MIGRATE empty-string alternative, required-choice `<>` grouping) — fixed and
+  regression-tested.
 - **Phase 3 — codecs.** `ICodec` set (gzip/zlib/deflate/br/zstd/lz4/base64/hex), chain parser,
   sniffing, JSON formatter, `--decode/--encode`, REPL `| chain`, `> file`, `:decode`.
   *Milestone: `GET key | zstd,json` renders pretty JSON from a compressed value.*
