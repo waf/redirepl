@@ -27,6 +27,22 @@ public sealed class RedicOptions
 
     public bool UseTls { get; set; }
 
+    public string? Sni { get; set; }
+
+    public string? CaCertificateFile { get; set; }
+
+    public string? CaCertificateDirectory { get; set; }
+
+    public bool InsecureTls { get; set; }
+
+    public string? ClientCertificateFile { get; set; }
+
+    public string? ClientKeyFile { get; set; }
+
+    public string? TlsCiphers { get; set; }
+
+    public string? TlsCipherSuites { get; set; }
+
     public double ConnectTimeout { get; set; }
 
     /// <summary><c>-x</c>: read the last argument from stdin.</summary>
@@ -109,5 +125,13 @@ public sealed class RedicOptions
         ClientName = ClientName,
         ConnectTimeout = ConnectTimeout,
         UseTls = UseTls,
+        Sni = Sni,
+        CaCertificateFile = CaCertificateFile,
+        CaCertificateDirectory = CaCertificateDirectory,
+        InsecureTls = InsecureTls,
+        ClientCertificateFile = ClientCertificateFile,
+        ClientKeyFile = ClientKeyFile,
+        TlsCiphers = TlsCiphers,
+        TlsCipherSuites = TlsCipherSuites,
     };
 }

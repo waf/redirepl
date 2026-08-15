@@ -8,7 +8,7 @@ namespace Redic.Protocol;
 /// the path (DESIGN.md §4.1). Two pump loops move bytes between the socket and a pair of
 /// <see cref="Pipe"/>s, which gives backpressure in both directions.
 /// </summary>
-public sealed class SocketDuplexPipe : IDuplexPipe, IAsyncDisposable
+public sealed class SocketDuplexPipe : IRedicTransport
 {
     private const int ReceiveBufferHint = 64 * 1024;
 

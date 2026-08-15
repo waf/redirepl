@@ -49,7 +49,15 @@ internal sealed class RedicCommandLine
     private readonly Option<string> _outputFile = new("-o") { Description = "redic extension: stream the reply payload to <file>." };
     private readonly Option<bool> _resp2 = new("-2") { Description = "Not supported: redic speaks RESP3 only." };
     private readonly Option<bool> _resp3 = new("-3") { Description = "Use RESP3 (already the default; accepted for redis-cli compatibility)." };
-    private readonly Option<bool> _tls = new("--tls") { Description = "Establish a secure TLS connection (not implemented yet)." };
+    private readonly Option<bool> _tls = new("--tls") { Description = "Establish a secure TLS connection." };
+    private readonly Option<string> _sni = new("--sni") { Description = "Server name indication for TLS." };
+    private readonly Option<string> _caCert = new("--cacert") { Description = "CA certificate file to verify with." };
+    private readonly Option<string> _caCertDir = new("--cacertdir") { Description = "Directory where trusted CA certificates are stored." };
+    private readonly Option<bool> _insecure = new("--insecure") { Description = "Allow an insecure TLS connection by skipping certificate validation." };
+    private readonly Option<string> _clientCert = new("--cert") { Description = "Client certificate to authenticate with." };
+    private readonly Option<string> _clientKey = new("--key") { Description = "Private key file to authenticate with." };
+    private readonly Option<string> _tlsCiphers = new("--tls-ciphers") { Description = "Preferred ciphers for TLS 1.2 and below, separated by ':'." };
+    private readonly Option<string> _tlsCipherSuites = new("--tls-ciphersuites") { Description = "Preferred cipher suites for TLS 1.3, separated by ':'." };
     private readonly Option<bool> _scan = new("--scan") { Description = "List all keys using the SCAN command." };
     private readonly Option<string> _pattern = new("--pattern") { Description = "Keys pattern for --scan (default: *)." };
     private readonly Option<string> _quotedPattern = new("--quoted-pattern") { Description = "Same as --pattern, but the string can be quoted to pass non-printable bytes." };
@@ -114,6 +122,14 @@ internal sealed class RedicCommandLine
         Root.Options.Add(_resp2);
         Root.Options.Add(_resp3);
         Root.Options.Add(_tls);
+        Root.Options.Add(_sni);
+        Root.Options.Add(_caCert);
+        Root.Options.Add(_caCertDir);
+        Root.Options.Add(_insecure);
+        Root.Options.Add(_clientCert);
+        Root.Options.Add(_clientKey);
+        Root.Options.Add(_tlsCiphers);
+        Root.Options.Add(_tlsCipherSuites);
         Root.Options.Add(_scan);
         Root.Options.Add(_pattern);
         Root.Options.Add(_quotedPattern);
@@ -194,7 +210,11 @@ internal sealed class RedicCommandLine
 
         options.UnixSocket = result.GetValue(_socket) ?? options.UnixSocket;
         options.ClientName = result.GetValue(_clientName) ?? options.ClientName;
-        options.UseTls |= result.GetValue(_tls);
+
+        if (!TryBindTls(result, options, out error))
+        {
+            return false;
+        }
 
         if ((result.GetValue(_password) ?? result.GetValue(_pass)) is { } password)
         {
@@ -350,6 +370,61 @@ internal sealed class RedicCommandLine
         if (requested.Count == 1)
         {
             options.Format = requested[0].Format;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Binds the TLS flags. Any of them implies <c>--tls</c>, since passing a certificate to a
+    /// plaintext connection can only be a mistake — and a silent one, which is worse.
+    /// </summary>
+    private bool TryBindTls(ParseResult result, RedicOptions options, out string error)
+    {
+        error = "";
+
+        options.Sni = result.GetValue(_sni);
+        options.CaCertificateFile = result.GetValue(_caCert);
+        options.CaCertificateDirectory = result.GetValue(_caCertDir);
+        options.InsecureTls = result.GetValue(_insecure);
+        options.ClientCertificateFile = result.GetValue(_clientCert);
+        options.ClientKeyFile = result.GetValue(_clientKey);
+        options.TlsCiphers = result.GetValue(_tlsCiphers);
+        options.TlsCipherSuites = result.GetValue(_tlsCipherSuites);
+
+        options.UseTls |= result.GetValue(_tls) ||
+                          options.Sni is not null ||
+                          options.CaCertificateFile is not null ||
+                          options.CaCertificateDirectory is not null ||
+                          options.InsecureTls ||
+                          options.ClientCertificateFile is not null ||
+                          options.TlsCiphers is not null ||
+                          options.TlsCipherSuites is not null;
+
+        if (options.ClientKeyFile is not null && options.ClientCertificateFile is null)
+        {
+            error = "--key needs --cert: a private key is only useful alongside the certificate it belongs to.";
+            return false;
+        }
+
+        foreach ((string flag, string? path) in new[]
+                 {
+                     ("--cacert", options.CaCertificateFile),
+                     ("--cert", options.ClientCertificateFile),
+                     ("--key", options.ClientKeyFile),
+                 })
+        {
+            if (path is not null && !File.Exists(path))
+            {
+                error = $"{flag} file not found: {path}";
+                return false;
+            }
+        }
+
+        if (options.CaCertificateDirectory is { } directory && !Directory.Exists(directory))
+        {
+            error = $"--cacertdir directory not found: {directory}";
+            return false;
         }
 
         return true;

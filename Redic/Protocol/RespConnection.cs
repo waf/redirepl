@@ -11,11 +11,11 @@ namespace Redic.Protocol;
 /// </summary>
 public sealed class RespConnection : IAsyncDisposable
 {
-    private readonly SocketDuplexPipe _transport;
+    private readonly IRedicTransport _transport;
     private readonly RespReader _reader;
     private readonly NullVisitor _discard = new();
 
-    private RespConnection(SocketDuplexPipe transport, ConnectionOptions options)
+    private RespConnection(IRedicTransport transport, ConnectionOptions options)
     {
         _transport = transport;
         Options = options;
@@ -41,15 +41,22 @@ public sealed class RespConnection : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        if (options.UseTls)
+        Socket socket = await ConnectSocketAsync(options, cancellationToken).ConfigureAwait(false);
+
+        IRedicTransport transport;
+        try
         {
-            throw new RedicConnectionException(
-                "TLS is not implemented yet (planned for Phase 2); connect without --tls/rediss:// for now.",
-                null);
+            transport = options.UseTls
+                ? await TlsDuplexPipe.CreateAsync(socket, options, cancellationToken).ConfigureAwait(false)
+                : SocketDuplexPipe.Create(socket);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
         }
 
-        Socket socket = await ConnectSocketAsync(options, cancellationToken).ConfigureAwait(false);
-        var connection = new RespConnection(SocketDuplexPipe.Create(socket), options);
+        var connection = new RespConnection(transport, options);
         try
         {
             await connection.HandshakeAsync(cancellationToken).ConfigureAwait(false);

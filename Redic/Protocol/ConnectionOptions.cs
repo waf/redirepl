@@ -27,6 +27,30 @@ public sealed class ConnectionOptions
 
     public bool UseTls { get; set; }
 
+    /// <summary><c>--sni</c>: the name the server certificate is checked against.</summary>
+    public string? Sni { get; set; }
+
+    /// <summary><c>--cacert</c>: a PEM file of roots to trust instead of the machine store.</summary>
+    public string? CaCertificateFile { get; set; }
+
+    /// <summary><c>--cacertdir</c>: a directory of PEM roots to trust.</summary>
+    public string? CaCertificateDirectory { get; set; }
+
+    /// <summary><c>--insecure</c>: accept any server certificate, valid or not.</summary>
+    public bool InsecureTls { get; set; }
+
+    /// <summary><c>--cert</c>: PEM client certificate for mutual TLS.</summary>
+    public string? ClientCertificateFile { get; set; }
+
+    /// <summary><c>--key</c>: PEM private key for <see cref="ClientCertificateFile"/>.</summary>
+    public string? ClientKeyFile { get; set; }
+
+    /// <summary><c>--tls-ciphers</c>: colon-separated TLS 1.2-and-below cipher list.</summary>
+    public string? TlsCiphers { get; set; }
+
+    /// <summary><c>--tls-ciphersuites</c>: colon-separated TLS 1.3 cipher suite list.</summary>
+    public string? TlsCipherSuites { get; set; }
+
     public long StreamThreshold { get; set; } = RespReader.DefaultStreamThreshold;
 
     public EndPoint CreateEndPoint() => UnixSocket is not null

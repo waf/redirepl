@@ -106,6 +106,25 @@ the script or change the exit code, even with `-e`: that flag governs the one-sh
 single command's outcome *is* the program's outcome. Input is decoded as UTF-8, so arbitrary bytes
 need the `\xHH` escapes the tokenizer already understands — the same constraint the prompt has.
 
+### TLS
+
+```bash
+redic --tls --cacert ca.pem -h redis.internal
+redic -u rediss://redis.internal:6380/2
+redic --cacert ca.pem --sni redis.internal -h 10.0.0.7   # connect by address, validate by name
+redic --tls --cert client.pem --key client.key           # mutual TLS
+```
+
+Any TLS flag implies `--tls`, since handing a certificate to a plaintext connection can only be a
+mistake — and a silent one. `--cacert`/`--cacertdir` replace the machine trust store rather than
+adding to it, so a private CA works without installing anything; they answer "who signed this", not
+"who is this", so a name mismatch still fails unless `--sni` names the right host or `--insecure`
+turns validation off entirely. Certificate paths are checked before the connection is attempted.
+
+`--tls-ciphers` and `--tls-ciphersuites` are accepted everywhere but only take effect on Linux and
+macOS: .NET's `CipherSuitesPolicy` is not supported on Windows, where redic warns and continues
+rather than failing a command line that works elsewhere.
+
 ### Listing keys
 
 ```bash
@@ -122,7 +141,8 @@ under `--no-raw`; `--json` and `--csv` do not apply, matching redis-cli.
 `-h` `-p` `-s` `-n` `-a` `--user` `--pass` `--askpass` `--no-auth-warning` `-u` `--name`
 `-x` `-X` `-r` `-i` `--raw` `--no-raw` `--json` `--quoted-json` `--csv` `-d` `-D` `-e` `-t`
 `--show-pushes` `-o` `--decode` `--encode` `--scan` `--pattern` `--quoted-pattern` `--count`
-`-3` `--help` `--version`
+`--tls` `--sni` `--cacert` `--cacertdir` `--insecure` `--cert` `--key` `--tls-ciphers`
+`--tls-ciphersuites` `-3` `--help` `--version`
 
 `REDIC_AUTH` and `REDISCLI_AUTH` are honoured for the password.
 
