@@ -4,8 +4,9 @@ A high-performance Redis/Valkey command-line client for .NET, in the spirit of `
 modern interactive UX (PrettyPrompt), first-class RESP3 support, and built-in decoding of
 JSON / gzip / zstd / etc. values.
 
-Status: **design approved, ready for implementation**. Target: `net10.0`, single project `Redic`
-(split into projects later only if a reusable protocol library falls out of it).
+Status: **Phases 1–4 complete** (see §13); Phase 5 is the remaining P3 backlog. Target: `net10.0`,
+single project `Redic` (split into projects later only if a reusable protocol library falls out of
+it). Sections revised against the as-built code are marked inline.
 
 Verified environment: local dev server is **Redis 8.10.0**, standalone, RESP3-capable
 (`HELLO 3` handshake verified), with the `vectorset` module compiled in. Integration tests run
@@ -27,8 +28,9 @@ against it at `127.0.0.1:6379`.
 4. **Value codecs**: display and store values that are JSON, gzip, zstd, zlib/deflate, brotli,
    lz4, base64, hex — as composable decode/encode pipelines (the gap redis-cli has never filled;
    RedisInsight's "decompression + formatter" model validates the approach).
-5. **RESP3-native**: talk RESP3 by default (unlike redis-cli, which defaults to RESP2), with
-   automatic RESP2 fallback. Render every RESP3 type faithfully.
+5. **RESP3-native**: talk RESP3 (unlike redis-cli, which defaults to RESP2) and render every
+   RESP3 type faithfully. *(D2 supersedes the "automatic RESP2 fallback" this goal originally
+   claimed: there is no fallback, deliberately.)*
 6. **Valkey-friendly**: everything protocol/metadata-driven so Valkey (and Garnet, and modules)
    work automatically; no hardcoded assumptions that only hold for Redis.
 
@@ -192,6 +194,19 @@ renderers, codecs) sees only `PipeReader`/`PipeWriter`, never `Stream`.
   `--cert`/`--key` → `X509Certificate2.CreateFromPemFile`; `--sni` → `TargetHost`.
   `--tls-ciphers`/`--tls-ciphersuites` → `CipherSuitesPolicy` (**PlatformNotSupported on
   Windows** — accept the flags, warn on Windows).
+- *(As built in Phase 4.)* Both transports sit behind `IRedicTransport : IDuplexPipe,
+  IAsyncDisposable`, so nothing above the boundary can tell TLS from plaintext.
+  `--cacert`/`--cacertdir` install a **custom root trust store**
+  (`X509ChainTrustMode.CustomRootTrust`) rather than blanket-approving chain errors, and the
+  callback re-checks only `RemoteCertificateChainErrors` — a name mismatch still fails, because
+  a custom root answers "who signed this", not "who is this". That distinction is the classic way
+  a hand-written validation callback silently disables hostname checking, so it has its own test.
+  Two Windows-specific facts, both discovered by testing rather than reading: `CreateFromPemFile`
+  yields a certificate whose private key is an ephemeral handle that **SChannel rejects** with
+  "the credentials supplied to the package were not recognized" (a message naming no certificate
+  at all), so `--cert`/`--key` needs a PKCS#12 export/reload round trip on Windows only; and a
+  certificate that fails to load must report the path and the flag, since the framework's
+  `CryptographicException` names neither.
 - Unix sockets (`-s`): `UnixDomainSocketEndPoint` (works on Windows 10+ too).
 - Handshake order: connect → `HELLO 3 [AUTH user pass]` (fatal error if the server lacks
   RESP3, per D2) → `SELECT n` if `-n` → `CLIENT SETNAME` if `--name`.
@@ -208,6 +223,12 @@ Incremental parser over `ReadOnlySequence<byte>` with `SequenceReader<byte>`:
   them (it sends `_`). Any unknown type byte is a protocol error (report and reconnect).
 - **Attributes (`|`)**: parsed as a map, attached as out-of-band metadata to the following
   reply (rendered as a dimmed block before it, like redis-cli), never consumed silently.
+  An attribute **does not fill an element slot in the aggregate containing it** — the spec's own
+  example is a three-element array holding `:1 :2 |1 +ttl :3600 :3`, where the attribute describes
+  the third element. Getting this wrong is not a rendering quirk: the array ends one value early
+  and the next frame is misread as the start of the following reply, desynchronising the
+  connection. (Fixed in Phase 4; the canned-bytes harness covers it at three chunk sizes, since no
+  Redis command emits a nested attribute today.)
 - **Pushes (`>`)**: may arrive between replies at any time; dispatched to the session's push
   handler (printed if `--show-pushes`, always consumed).
 - **Streaming bulk strings — the core perf feature.** When a `$<len>` / `=<len>` / `!<len>`
@@ -289,19 +310,21 @@ stdin isn't a tty). Phases: **P1** = MVP, **P2** = follow-up, **P3** = later/nic
 | `-x` / `-X <tag>` | P1 | last-arg / tagged-arg from stdin (binary-safe) |
 | `-r <n>` / `-i <sec>` | P1 | repeat + interval (`-1` = forever; fractional seconds) |
 | `--raw` / `--no-raw` / `-d` / `-D` | P1 | raw is default when stdout is not a tty (`Console.IsOutputRedirected`) |
-| `--json` / `--quoted-json` / `--csv` | P4 | see §7 (phase follows §13, which governs on conflict) |
+| `--json` / `--quoted-json` / `--csv` | ✅ P4 | see §7.3; combining them (or either with `--raw`/`--no-raw`) is a usage error, not redis-cli's silent last-flag-wins |
 | `-e` | ✅ P1 | exit 1 on server error reply; the error goes to **stderr** and stdout is suppressed for that reply (redis-cli parity, verified) |
 | `-t <sec>` | P1 | connect timeout |
 | `--show-pushes yes\|no` | ✅ P1 | default yes when stdout is a tty **and `-o` is not given** (a push would corrupt the output file) |
 | `-o <file>` | ✅ P1 | **redic extension**, see §9 |
-| `--decode <chain>`, `--encode <chain>` | P3 | **redic extensions**, see §9 (phase follows §13) |
-| `--tls`, `--sni`, `--cacert`, `--cacertdir`, `--insecure`, `--cert`, `--key` | P2 | §4.1 |
-| `--quoted-input`, `--name`, `-4`/`-6`, `--verbose` | P2 | |
-| stdin batch mode (pipe commands, no `-x`) | P2 | newline-separated commands, quoting honored |
-| `--scan`, `--pattern`, `--quoted-pattern`, `--count` | P2 | SCAN loop, one key/line |
-| `--stat`, `--bigkeys`, `--memkeys`, `--memkeys-samples` | P3 | |
-| `--latency`, `--latency-history`, `--latency-dist`, `--latency-percentiles` | P3 | one-shot when stdout isn't a tty (parity) |
-| `-c` cluster follow (MOVED/ASK) | P3 | reconnect to target, `ASKING`, retry once, print `-> Redirected...` |
+| `--decode <chain>`, `--encode <chain>` | ✅ P3 | **redic extensions**, see §9 |
+| `--tls`, `--sni`, `--cacert`, `--cacertdir`, `--insecure`, `--cert`, `--key`, `--tls-ciphers`, `--tls-ciphersuites` | ✅ P4 | §4.1; any of them implies `--tls`, since a certificate on a plaintext connection can only be a mistake |
+| `--name` | ✅ P1 | `CLIENT SETNAME` after the handshake |
+| `--quoted-input`, `-4`/`-6`, `--verbose` | P2 | not implemented |
+| stdin batch mode (pipe commands, no `-x`) | ✅ P4 | newline-separated commands through the same `ReplSession` the prompt drives |
+| `--scan`, `--pattern`, `--quoted-pattern`, `--count` | ✅ P4 | SCAN loop, one key/line; `--json`/`--csv` do not apply (parity) |
+| `--stat` | ✅ P4 | redis-cli's column layout exactly, widths read out of its binary |
+| `--bigkeys`, `--memkeys`, `--memkeys-samples` | P5 | |
+| `--latency`, `--latency-history`, `--latency-dist`, `--latency-percentiles` | P5 | one-shot when stdout isn't a tty (parity) |
+| `-c` cluster follow (MOVED/ASK) | P5 | reconnect to target, `ASKING`, retry once, print `-> Redirected...` |
 | `--pipe`, `--rdb`, `--replica`, `--eval`, `--ldb`, `--cluster`, `--hotkeys`, `--keystats`, `--lru-test`, `--intrinsic-latency` | out of scope | print "not supported" pointing at redis-cli |
 
 Environment: `REDIC_HISTFILE` (default `~/.redic_history`), `REDISCLI_AUTH`/`REDIC_AUTH`,
@@ -470,11 +493,39 @@ aggregates joined by `-d`, replies by `-D`). This is the binary-safe path: `redi
 
 ### 7.3 CSV and JSON
 
-CSV: `sdscatrepr`-style quoted strings, bare integers, `NULL` for nil, `true`/`false`,
-`ERROR,"msg"`, single reply flattened. JSON (`--json`): map→object (non-string keys stringified),
-array/set→array, nil→null, numbers native, big-number/verbatim/status→strings; `--quoted-json`:
-repr-escape payload bytes first, then JSON-quote (guaranteed ASCII-safe parseable output for
-binary data).
+*(As built in Phase 4. The shapes redis-cli renders are matched byte for byte — 34 cases in the
+parity harness — so only the divergences are spelled out here.)*
+
+CSV: `sdscatrepr`-style quoted strings, bare integers/doubles/big numbers, `NULL` for nil,
+`true`/`false`, `ERROR,"msg"`, aggregates flattened with no brackets. The comma belongs to the
+*sibling boundary*, not to whether an element printed anything, so `[1,[],2]` renders `1,,2` — that
+is redis-cli's behaviour and it is load-bearing for column alignment.
+
+JSON (`--json`): map→object (non-string keys stringified), array/set/push→array, nil→`null`,
+integers and doubles copied through as the digits the server sent (no round trip through `double`,
+which would destroy precision), verbatim/simple/bulk strings→JSON strings. `--quoted-json`
+repr-escapes payload bytes first, then JSON-escapes that text, so the result is printable ASCII
+whatever the value's bytes were.
+
+**The governing rule is that every reply produces exactly one valid JSON document.** That single
+rule settles the five places redis-cli's JSON output breaks down, each of which is therefore a
+deliberate, documented deviation rather than an oversight:
+
+| Reply | redis-cli 8.10.0 | redic |
+|---|---|---|
+| `-ERR bad` | `error:"ERR bad"` (not JSON) | `{"error":"ERR bad"}` |
+| `,inf` / `,nan` | bare `inf` / `nan` (not JSON) | `"inf"` / `"nan"` |
+| `(3492890328…` | `Unknown reply type: 13` | `"3492890328…"` (string, per the numbers note above) |
+| `\|1\r\n…` attribute | protocol error, connection aborted | skipped — it is metadata about the reply, and emitting it would put two documents on one line |
+| `--quoted-json` of `a"b` | `"a\\"b"` — escapes the backslash `sdscatrepr` emitted but not the quote, so the string ends early and the document does not parse | `"a\\\"b"`, which decodes back to the `sdscatrepr` text |
+
+The rule is enforced, not just asserted: a theory parses the renderer's output with `JsonDocument`
+for every frame type including the ones above, and `JsonDocument.Parse` rejects trailing content,
+so a skipped attribute that still emitted something would fail there.
+
+Attributes are dropped from **raw** output too, for a different reason: raw is the binary-safe
+payload channel, and `redic -o file GET k` must produce exactly the value's bytes. They are still
+rendered in the human format (§7.1).
 
 ---
 
@@ -496,8 +547,11 @@ a running command, abandon-and-**reconnect** (a half-read RESP stream can't be s
 redis-cli behaves the same for blocked commands).
 
 - **Prompt string** (parity): `host:port` (`redis /path/sock` for sockets), `[db]` when db≠0,
-  `(TX)` inside MULTI, `(subscribed mode)` when subscribed, `> `. Disconnected: `not connected>`.
+  `(TX)` inside MULTI, `> `. Disconnected: `not connected>`.
   Rendered as `FormattedString` with subtle coloring.
+  *(Phase 4: the `(subscribed mode)` state listed here originally is unreachable and was dropped.
+  §8.3's model returns to the prompt only by dropping the connection, so the session is never
+  subscribed while a prompt is drawn.)*
 - **Meta-commands** (redic-specific, `:`-prefixed so they can't collide with server commands):
   `:decode <chain|off>`, `:encode <chain|off>`, `:set hints on|off`, `:help`. Plus redis-cli
   parity built-ins handled client-side: `HELP [cmd|@group]`, `CLEAR`, `QUIT`/`EXIT`,
@@ -534,12 +588,34 @@ redis-cli behaves the same for blocked commands).
 ### 8.3 Modes that leave the prompt
 
 PrettyPrompt owns the screen while `ReadLineAsync` is pending; nothing else may write. So
-`SUBSCRIBE`/`PSUBSCRIBE`/`SSUBSCRIBE`, `MONITOR`, and blocking commands (`BLPOP`, …) **drop out
-of the prompt into a plain streaming read-loop** (print pushes/replies as they arrive, Ctrl-C to
-return to the prompt) — exactly redis-cli's model. Messages are always `>` push frames
-(RESP3-only, per D2 — no RESP2 modal subscribe-state or array-sniffing to implement); after
-Ctrl-C we `UNSUBSCRIBE`/reconnect and resume the prompt. Pushes that arrive *between* prompt
-reads (e.g. invalidation messages) are buffered and flushed before the next `ReadLineAsync`.
+`SUBSCRIBE`/`PSUBSCRIBE`/`SSUBSCRIBE` and `MONITOR` **drop out of the prompt into a plain
+streaming read-loop** (print frames as they arrive, Ctrl-C to return to the prompt) — exactly
+redis-cli's model. Messages are always `>` push frames (RESP3-only, per D2 — no RESP2 modal
+subscribe-state or array-sniffing to implement).
+
+*(As built in Phase 4.)* The crux is that these modes **cannot go through the request/response
+path at all**: under RESP3 the subscribe confirmation is itself a push frame, so `ExecuteAsync`
+routes it to the push handler and then blocks forever waiting for a reply the server will never
+send. They send the command and then read with `RespConnection.ReadFrameAsync`, which delivers the
+next frame of any kind with no push routing — in these modes every frame *is* the output, so the
+`(push)` marker is not applied either. Output is flushed per frame, since a subscriber that only
+sees messages once a 64 KB buffer fills is useless.
+
+**Blocking commands need nothing here**, contrary to the original text above. `BLPOP`, `XREAD
+BLOCK`, `WAIT` and friends send exactly one reply, so they wait in the ordinary path and Ctrl-C
+abandons them like any other command. redic therefore has no list of blocking commands to keep up
+to date, which a test pins deliberately.
+
+Ctrl-C ends the mode rather than the session, and **drops the connection** rather than sending
+`UNSUBSCRIBE`: the interrupt can land mid-frame, and a half-read frame cannot be resumed. That is
+the same abandon-and-reconnect policy as an interrupted ordinary command (§8.1), and it
+unsubscribes as a side effect.
+
+Pushes that arrive *between* prompt reads (e.g. invalidation messages) are drained and printed
+before the next `ReadLineAsync`, so they never surface later in front of an unrelated command's
+reply. The drain is non-blocking — `RespReader.TryPeekType` over `PipeReader.TryRead` — so an idle
+prompt costs nothing; it can only ever wait on a frame that is already partly buffered, and that
+one is by definition mid-flight.
 
 Quoting rules in `InputParser` (parity): double quotes with `\xhh`/`\n`/… escapes, single quotes
 literal with `\'`, unquoted whitespace-separated; unbalanced quotes → `Invalid argument(s)`.
@@ -718,6 +794,22 @@ Per project owner preference: integration tests against the real local server
   mandatory for any tokenizer change.
 - **Format parity harness** (optional but valuable): if `redis-cli` is available on PATH, run
   the same command through both binaries and diff output for a matrix of replies.
+- **Streaming-mode fixtures** (as built in Phase 4, all keep-mandatory): the modes that never exit
+  cannot use "run to completion, then assert", so `RedicProcess.Start` returns a `RedicStream`
+  read a line at a time with a timeout, and `SharedBuffer` is a stream a test can read *while* the
+  code under test writes to it — the test has to see the message before it can decide to
+  interrupt. Push delivery is tested with real client-side-caching invalidations
+  (`CLIENT TRACKING ON`), which is the only reliable way to make the server push to an idle
+  connection.
+- **TLS fixture**: the integration server is plaintext-only, so `TlsRespServer` generates a
+  certificate for the run (naming both `localhost` and 127.0.0.1, so name validation is real) and
+  speaks just enough RESP3 to answer `HELLO 3` and a command. Note for future work: on Windows a
+  certificate must be round-tripped through PKCS#12 before `SslStream` will use it as a server
+  credential, and the private key must be exported from the *generating* key — the one that comes
+  back out of a PKCS#12 load is a non-exportable CNG handle.
+- **Source hygiene**: control characters have twice reached a `.cs` file where an escape was
+  intended (a NUL in `ParityTests`, a 0x01 in `ScanAndBatchTests`). Both compile and pass, but git
+  then classifies the file as binary and it never shows a readable diff again. Always write the C# escape form, and when in doubt scan the tree for bytes below 0x20 other than tab/CR/LF.
 
 ---
 
@@ -753,9 +845,25 @@ Each phase ends green on integration tests and runnable end-to-end.
   random binary zstd round-trip byte-identical via `-o`. Deferred: §9.3's P2 interactive input
   encoding (`SET key !gzip<file.json`) — no stdin argument exists in a REPL session; needs its
   own design thought in Phase 4+.
-- **Phase 4 — modes & polish.** SUBSCRIBE/MONITOR/blocking read-loop modes, push buffering,
-  `--json/--quoted-json/--csv`, `--scan/--pattern/--count`, stdin batch mode, TLS flags,
-  `--stat`. Then P3 backlog: latency modes, bigkeys/memkeys, `-c` cluster follow.
+- **Phase 4 — modes & polish. ✅ DONE 2026-08-15.** SUBSCRIBE/PSUBSCRIBE/SSUBSCRIBE and MONITOR
+  read-loop modes (§8.3 as revised) with idle push draining, `--json/--quoted-json/--csv` (§7.3
+  as revised), `--scan/--pattern/--quoted-pattern/--count`, stdin batch mode over the same
+  `ReplSession` the prompt drives, TLS (§4.1 as revised), `--stat`. 619 tests green (+1 opt-in
+  skip), 34 new byte-diff parity cases. Three defects found by building the tests rather than by
+  review, all of which would have shipped:
+  - a **nested attribute consumed an element slot**, ending its aggregate one value early and
+    desynchronising the connection (§4.2) — a protocol bug, not a rendering one;
+  - `--cert`/`--key` was **broken on every Windows machine** by SChannel's rejection of ephemeral
+    PEM key handles (§4.1);
+  - redis-cli's own `--quoted-json` emits invalid JSON for any value containing `"` (§7.3), which
+    settled the deviation policy for the whole format.
+
+  Deferred within-phase: `--quoted-input`, `-4`/`-6`, `--verbose`; key-position completion via
+  bounded SCAN (`:set complete-keys on`); §9.3's P2 interactive input encoding. `-s` Unix sockets
+  remain implemented-but-untested from Phase 1.
+- **Phase 5 — the P3 backlog.** `--latency` and its variants, `--bigkeys`/`--memkeys`, and `-c`
+  cluster redirect following (§6). These are the last redis-cli modes in scope; `--pipe`,
+  `--rdb`, `--replica`, `--ldb` and `--cluster` management stay out of scope per §1.
 
 Definition of done for redis-cli-parity items: behavior matches the redis-cli docs/source notes
 captured in this document (§6–§8), verified by e2e tests; deviations are deliberate and listed in
