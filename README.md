@@ -90,11 +90,39 @@ surfacing later in front of an unrelated command's reply.
 Not yet implemented from the REPL design: key-position completion via a bounded `SCAN`
 (`:set complete-keys on`).
 
+### Scripts on stdin
+
+With no command and a redirected stdin, redic reads commands one per line — the same session the
+prompt drives, so quoting, the repeat prefix, `HELP`/`QUIT` and the codec suffixes all behave
+identically:
+
+```bash
+printf 'SET k v\nGET k | json\n' | redic
+redic --csv < commands.txt
+```
+
+Output defaults to raw, since stdout is not a terminal. Following redis-cli, an error does not stop
+the script or change the exit code, even with `-e`: that flag governs the one-shot path, where a
+single command's outcome *is* the program's outcome. Input is decoded as UTF-8, so arbitrary bytes
+need the `\xHH` escapes the tokenizer already understands — the same constraint the prompt has.
+
+### Listing keys
+
+```bash
+redic --scan                                  # every key, one per line
+redic --scan --pattern 'user:*' --count 500
+redic --scan --quoted-pattern '"key:\x00*"'   # a pattern containing bytes no shell can pass
+```
+
+`--scan` walks the keyspace with `SCAN`, never `KEYS`. Keys print bare, or `sdscatrepr`-quoted
+under `--no-raw`; `--json` and `--csv` do not apply, matching redis-cli.
+
 ### Implemented flags
 
 `-h` `-p` `-s` `-n` `-a` `--user` `--pass` `--askpass` `--no-auth-warning` `-u` `--name`
 `-x` `-X` `-r` `-i` `--raw` `--no-raw` `--json` `--quoted-json` `--csv` `-d` `-D` `-e` `-t`
-`--show-pushes` `-o` `--decode` `--encode` `-3` `--help` `--version`
+`--show-pushes` `-o` `--decode` `--encode` `--scan` `--pattern` `--quoted-pattern` `--count`
+`-3` `--help` `--version`
 
 `REDIC_AUTH` and `REDISCLI_AUTH` are honoured for the password.
 

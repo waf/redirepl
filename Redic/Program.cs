@@ -53,9 +53,20 @@ internal static class Program
 
         try
         {
-            return options.Command.Length == 0
-                ? await RunReplAsync(options, interrupt.Token).ConfigureAwait(false)
-                : await OneShotRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+            if (options.Scan)
+            {
+                return await ScanRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+            }
+
+            if (options.Command.Length > 0)
+            {
+                return await OneShotRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+            }
+
+            // No command: a script on stdin, or the interactive prompt.
+            return Console.IsInputRedirected
+                ? await BatchRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false)
+                : await RunReplAsync(options, interrupt.Token).ConfigureAwait(false);
         }
         catch (RedicConnectionException ex)
         {
@@ -89,14 +100,6 @@ internal static class Program
 
     private static async Task<int> RunReplAsync(RedicOptions options, CancellationToken cancellationToken)
     {
-        if (Console.IsInputRedirected)
-        {
-            Console.Error.WriteLine(
-                "redic: reading commands from a pipe is not supported yet (planned for Phase 4). " +
-                "Pass a command as arguments instead, e.g. `redic GET mykey`.");
-            return ExitCodes.Usage;
-        }
-
         using var sink = new OutputSink(Console.OpenStandardOutput());
         bool colors = !Console.IsOutputRedirected && Environment.GetEnvironmentVariable("NO_COLOR") is null;
 

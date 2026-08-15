@@ -79,6 +79,18 @@ public sealed class RedicOptions
 
     public string[] Command { get; set; } = [];
 
+    /// <summary><c>--scan</c>: list keys with a <c>SCAN</c> loop instead of running a command.</summary>
+    public bool Scan { get; set; }
+
+    /// <summary>
+    /// <c>--pattern</c>/<c>--quoted-pattern</c>: the <c>MATCH</c> pattern, as bytes so a
+    /// non-UTF-8 glob still works. Null means no <c>MATCH</c> clause at all.
+    /// </summary>
+    public byte[]? ScanPattern { get; set; }
+
+    /// <summary><c>--count</c>: the <c>COUNT</c> hint per <c>SCAN</c> call.</summary>
+    public int ScanCount { get; set; } = 10;
+
     /// <summary>
     /// The format to render replies in. Raw is the default whenever the output is not a terminal,
     /// and <c>-o</c> always means "give me the exact bytes".

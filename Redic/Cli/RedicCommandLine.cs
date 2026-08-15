@@ -3,6 +3,7 @@ using System.CommandLine.Help;
 using System.Text;
 using Redic.Codecs;
 using Redic.Rendering;
+using Redic.Repl;
 
 namespace Redic.Cli;
 
@@ -49,6 +50,10 @@ internal sealed class RedicCommandLine
     private readonly Option<bool> _resp2 = new("-2") { Description = "Not supported: redic speaks RESP3 only." };
     private readonly Option<bool> _resp3 = new("-3") { Description = "Use RESP3 (already the default; accepted for redis-cli compatibility)." };
     private readonly Option<bool> _tls = new("--tls") { Description = "Establish a secure TLS connection (not implemented yet)." };
+    private readonly Option<bool> _scan = new("--scan") { Description = "List all keys using the SCAN command." };
+    private readonly Option<string> _pattern = new("--pattern") { Description = "Keys pattern for --scan (default: *)." };
+    private readonly Option<string> _quotedPattern = new("--quoted-pattern") { Description = "Same as --pattern, but the string can be quoted to pass non-printable bytes." };
+    private readonly Option<int> _count = new("--count") { Description = "COUNT option for --scan (default: 10)." };
 
     private readonly Argument<string[]> _command = new("cmd")
     {
@@ -109,6 +114,10 @@ internal sealed class RedicCommandLine
         Root.Options.Add(_resp2);
         Root.Options.Add(_resp3);
         Root.Options.Add(_tls);
+        Root.Options.Add(_scan);
+        Root.Options.Add(_pattern);
+        Root.Options.Add(_quotedPattern);
+        Root.Options.Add(_count);
         Root.Arguments.Add(_command);
     }
 
@@ -272,6 +281,11 @@ internal sealed class RedicCommandLine
             options.ShowPushes = show;
         }
 
+        if (!TryBindScan(result, options, out error))
+        {
+            return false;
+        }
+
         if (options.StdinLastArg && options.StdinTag is not null)
         {
             error = "-x and -X cannot be combined.";
@@ -336,6 +350,48 @@ internal sealed class RedicCommandLine
         if (requested.Count == 1)
         {
             options.Format = requested[0].Format;
+        }
+
+        return true;
+    }
+
+    private bool TryBindScan(ParseResult result, RedicOptions options, out string error)
+    {
+        error = "";
+        options.Scan = result.GetValue(_scan);
+
+        if (result.GetValue(_count) is var count and > 0)
+        {
+            options.ScanCount = count;
+        }
+        else if (result.GetResult(_count) is not null)
+        {
+            error = "--count expects a positive number.";
+            return false;
+        }
+
+        if (result.GetValue(_pattern) is { } pattern)
+        {
+            options.ScanPattern = Encoding.UTF8.GetBytes(pattern);
+        }
+
+        if (result.GetValue(_quotedPattern) is { } quoted)
+        {
+            // One token, unquoted by the same tokenizer the REPL uses, so `--quoted-pattern
+            // "key:\x00*"` reaches the server as the bytes it names.
+            if (!InputParser.TryTokenize(quoted, out List<InputToken> tokens, out _) || tokens.Count != 1)
+            {
+                error = "Invalid quoted string specified for --quoted-pattern.";
+                return false;
+            }
+
+            options.ScanPattern = tokens[0].Value;
+        }
+
+        if (options.Scan && options.Command.Length > 0)
+        {
+            error = $"--scan lists keys and takes no command, but '{options.Command[0]}' was given.";
+            return false;
         }
 
         return true;

@@ -21,7 +21,7 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
 
     private readonly RedicOptions _options;
     private readonly OutputSink _sink;
-    private readonly TtyRenderer _renderer;
+    private readonly IRespVisitor _renderer;
     private readonly OutputFormat _format;
     private readonly ConnectionOptions _connectionOptions;
 
@@ -41,8 +41,9 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
 
         _options = options;
         _sink = sink;
-        _renderer = new TtyRenderer(sink, colors);
         _format = format;
+        _renderer = ReplyRenderer.Create(
+            format, sink, colors, options.MultiBulkDelimiter, options.CommandDelimiter);
         _connectionOptions = options.ToConnectionOptions();
         Database = options.Database;
     }
@@ -438,8 +439,10 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
             InTransaction = false;
 
             // Out-of-band pushes (client-side-caching invalidations, and messages for channels
-            // subscribed to earlier in the session) are marked and printed, unless --show-pushes no.
-            if (_options.ShowPushes ?? true)
+            // subscribed to earlier in the session) are marked and printed. The default follows
+            // --show-pushes: on at the prompt, off in a script, where a push would corrupt output
+            // meant to be parsed.
+            if (_options.ShowPushes ?? _format == OutputFormat.Tty)
             {
                 _connection.PushVisitor = new PushPrefixVisitor(_renderer, _sink);
             }

@@ -207,6 +207,41 @@ public sealed class CommandLineGrammarTests
     }
 
     [Fact]
+    public void Scan_flags_bind_with_redis_cli_defaults()
+    {
+        RedicOptions defaults = Bind("--scan");
+        Assert.True(defaults.Scan);
+        Assert.Null(defaults.ScanPattern);
+        Assert.Equal(10, defaults.ScanCount);
+
+        RedicOptions configured = Bind("--scan", "--pattern", "user:*", "--count", "500");
+        Assert.Equal("user:*"u8.ToArray(), configured.ScanPattern);
+        Assert.Equal(500, configured.ScanCount);
+    }
+
+    [Fact]
+    public void A_quoted_pattern_is_unquoted_by_the_repl_tokenizer()
+    {
+        // The point of the flag: name bytes no shell could pass through literally.
+        Assert.Equal("a\0b"u8.ToArray(), Bind("--scan", "--quoted-pattern", "\"a\\x00b\"").ScanPattern);
+
+        var parser = new RedicCommandLine();
+        Assert.False(parser.TryBind(parser.Parse(["--scan", "--quoted-pattern", "\"oops"]), out _, out string error));
+        Assert.Equal("Invalid quoted string specified for --quoted-pattern.", error);
+    }
+
+    [Theory]
+    [InlineData(new[] { "--scan", "GET", "k" }, "takes no command")]
+    [InlineData(new[] { "--scan", "--count", "0" }, "positive number")]
+    public void Scan_misuse_is_a_usage_error(string[] args, string expected)
+    {
+        var parser = new RedicCommandLine();
+
+        Assert.False(parser.TryBind(parser.Parse(args), out _, out string error));
+        Assert.Contains(expected, error);
+    }
+
+    [Fact]
     public void Dash_o_implies_an_empty_reply_terminator_unless_dash_capital_d_is_given()
     {
         Assert.Empty(Bind("-o", "out.bin", "GET", "k").CommandDelimiter);
