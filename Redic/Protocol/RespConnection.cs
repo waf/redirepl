@@ -209,6 +209,41 @@ public sealed class RespConnection : IAsyncDisposable
     public ValueTask<RespType> ReadReplyAsync(IRespVisitor visitor, CancellationToken cancellationToken)
         => ReadReplyAsync(_ => visitor, cancellationToken);
 
+    /// <summary>
+    /// Sends a command without reading anything back, for the streaming modes (DESIGN.md §8.3).
+    /// </summary>
+    public ValueTask SendCommandAsync(IReadOnlyList<CommandArg> args, CancellationToken cancellationToken)
+        => SendAsync(args, cancellationToken);
+
+    /// <summary>
+    /// Reads the next frame of any kind — reply or <c>&gt;</c> push — into
+    /// <paramref name="visitor"/>, with no push routing.
+    /// </summary>
+    /// <remarks>
+    /// This is what SUBSCRIBE and MONITOR modes read with: there every frame <em>is</em> the
+    /// output, so routing pushes elsewhere would hide the messages the user asked for.
+    /// </remarks>
+    public ValueTask<RespType> ReadFrameAsync(IRespVisitor visitor, CancellationToken cancellationToken)
+        => _reader.ReadReplyAsync(visitor, cancellationToken);
+
+    /// <summary>
+    /// Renders any push frames that have already arrived, without waiting for the network
+    /// (DESIGN.md §8.3).
+    /// </summary>
+    /// <remarks>
+    /// Called before the REPL draws a prompt, so an invalidation or pub/sub message that turned up
+    /// while the user was thinking is printed then rather than surfacing later, in front of an
+    /// unrelated command's reply. It only ever blocks on a frame that is already partly buffered,
+    /// which by definition is mid-flight and completes immediately.
+    /// </remarks>
+    public async ValueTask DrainPushesAsync(CancellationToken cancellationToken)
+    {
+        while (_reader.TryPeekType(out RespType type) && type == RespType.Push)
+        {
+            await _reader.ReadReplyAsync(PushVisitor ?? _discard, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Reads one reply, dispatching any out-of-band pushes that precede it.</summary>
     public async ValueTask<RespType> ReadReplyAsync(
         Func<RespType, IRespVisitor> selectVisitor,

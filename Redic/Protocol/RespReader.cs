@@ -145,6 +145,35 @@ public sealed class RespReader
         }
     }
 
+    /// <summary>
+    /// Peeks the next frame's type from bytes already buffered, without waiting for the network.
+    /// </summary>
+    /// <returns>False when nothing has arrived yet, so the caller can move on.</returns>
+    public bool TryPeekType(out RespType type)
+    {
+        type = default;
+
+        if (!_input.TryRead(out ReadResult result))
+        {
+            return false;
+        }
+
+        var reader = new SequenceReader<byte>(result.Buffer);
+        bool available = reader.TryRead(out byte prefix);
+
+        // Nothing is consumed either way. When a frame is there, "examined" stays at the start so a
+        // subsequent ReadAsync returns the same bytes instead of waiting for more.
+        _input.AdvanceTo(result.Buffer.Start, available ? result.Buffer.Start : result.Buffer.End);
+
+        if (!available)
+        {
+            return false;
+        }
+
+        type = MapPrefix(prefix);
+        return true;
+    }
+
     /// <summary>Hands a streamed body to the visitor, then drains its remainder and trailing CRLF.</summary>
     /// <returns>Whether this body completed the top-level reply, and that reply's type.</returns>
     private async ValueTask<(bool ReplyComplete, RespType ReplyType)> StreamBodyAsync(

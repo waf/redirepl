@@ -75,9 +75,20 @@ Run `redic` with no command to get an interactive prompt:
 - **Ctrl+D** on an empty line exits; **Ctrl+C** clears the line, or abandons a running command.
 - History persists to `REDIC_HISTFILE` (default `~/.redic_history`).
 
+`SUBSCRIBE`, `PSUBSCRIBE`, `SSUBSCRIBE` and `MONITOR` leave the prompt for a plain streaming
+read-loop — PrettyPrompt owns the screen while it is reading a line, so nothing else may write
+there. Messages print as they arrive; **Ctrl+C** returns to the prompt. Because a Ctrl+C can land
+in the middle of a frame and a half-read reply cannot be resumed, the connection is dropped and
+re-established on the next command, which also unsubscribes. Blocking commands (`BLPOP`,
+`XREAD BLOCK`, `WAIT`, …) need no special handling: they send one reply, so they simply wait, and
+Ctrl+C abandons them the same way.
+
+Push frames that arrive while the prompt is idle — client-side-caching invalidations, or messages
+for a channel subscribed to earlier — are printed just before the next prompt is drawn, rather than
+surfacing later in front of an unrelated command's reply.
+
 Not yet implemented from the REPL design: key-position completion via a bounded `SCAN`
-(`:set complete-keys on`), and the modes that leave the prompt — `SUBSCRIBE`, `MONITOR` and
-blocking commands — which are Phase 4.
+(`:set complete-keys on`).
 
 ### Implemented flags
 

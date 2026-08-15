@@ -49,6 +49,17 @@ internal static class OneShotRunner
         bool showPushes = options.ShowPushes ?? (options.OutputFile is null && !Console.IsOutputRedirected);
         connection.PushVisitor = showPushes ? new PushPrefixVisitor(renderer, sink) : null;
 
+        if (StreamingMode.IsStreaming(options.Command[0]))
+        {
+            // SUBSCRIBE and MONITOR never finish, so -r/-i and the error-diverting selector below
+            // have nothing to act on. The loop's only exit is the Ctrl+C that cancels it, which
+            // Program turns into exit code 130.
+            await StreamingMode
+                .RunAsync(connection, args, renderer, sink, cancellationToken)
+                .ConfigureAwait(false);
+            return ExitCodes.Ok;
+        }
+
         // With -e, a top-level error bypasses the renderer entirely and goes to stderr as its bare
         // message — redis-cli's behaviour, verified against 8.10.0.
         using var stderrSink = new OutputSink(Console.OpenStandardError());

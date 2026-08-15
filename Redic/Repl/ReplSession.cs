@@ -4,6 +4,7 @@ using PrettyPrompt.Highlighting;
 using Redic.Cli;
 using Redic.Codecs;
 using Redic.Metadata;
+using Redic.Modes;
 using Redic.Protocol;
 using Redic.Rendering;
 
@@ -21,6 +22,7 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
     private readonly RedicOptions _options;
     private readonly OutputSink _sink;
     private readonly TtyRenderer _renderer;
+    private readonly OutputFormat _format;
     private readonly ConnectionOptions _connectionOptions;
 
     private RespConnection? _connection;
@@ -28,7 +30,11 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
     /// <summary>Session-wide decode chain set with <c>:decode</c>; null means values are shown as-is.</summary>
     private CodecChain? _decode;
 
-    public ReplSession(RedicOptions options, OutputSink sink, bool colors)
+    /// <param name="format">
+    /// How replies are rendered. Only <see cref="OutputFormat.Tty"/> is reachable from the
+    /// interactive prompt; batch mode passes whatever the command line resolved to.
+    /// </param>
+    public ReplSession(RedicOptions options, OutputSink sink, bool colors, OutputFormat format = OutputFormat.Tty)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(sink);
@@ -36,6 +42,7 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
         _options = options;
         _sink = sink;
         _renderer = new TtyRenderer(sink, colors);
+        _format = format;
         _connectionOptions = options.ToConnectionOptions();
         Database = options.Database;
     }
@@ -88,6 +95,9 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
 
         while (!cancellationToken.IsCancellationRequested)
         {
+            // Anything the server pushed while the last command was being typed is printed now,
+            // rather than appearing later in front of an unrelated reply (DESIGN.md §8.3).
+            await FlushPendingPushesAsync(cancellationToken).ConfigureAwait(false);
             configuration.Prompt = BuildPrompt();
 
             PromptResult result = await prompt.ReadLineAsync().ConfigureAwait(false);
@@ -191,6 +201,13 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
                 renderer = new DecodingVisitor(renderer, chain, Console.Error);
             }
 
+            if (StreamingMode.IsStreaming(parsed.CommandName))
+            {
+                await RunStreamingCommandAsync(parsed.CommandName, args, renderer, cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            }
+
             for (long i = 0; i < parsed.Repeat; i++)
             {
                 RespType type = await _connection!
@@ -222,6 +239,60 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
         finally
         {
             fileSink?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Prints any push frames that arrived while the prompt was idle. Public so batch mode and
+    /// tests can drive it without going through <see cref="RunAsync"/>.
+    /// </summary>
+    public async Task FlushPendingPushesAsync(CancellationToken cancellationToken)
+    {
+        if (_connection is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _connection.DrainPushesAsync(cancellationToken).ConfigureAwait(false);
+            _sink.Flush();
+        }
+        catch (Exception ex) when (ex is RespProtocolException or RedicConnectionException or IOException)
+        {
+            await DropConnectionAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Runs SUBSCRIBE or MONITOR: leave the prompt, print frames as they arrive, Ctrl+C to come
+    /// back (DESIGN.md §8.3).
+    /// </summary>
+    private async Task RunStreamingCommandAsync(
+        string commandName,
+        IReadOnlyList<CommandArg> args,
+        IRespVisitor renderer,
+        CancellationToken cancellationToken)
+    {
+        // redis-cli prints this for pub/sub only, and only when the output is formatted. It leaves
+        // MONITOR to speak for itself, since its first line is the OK that confirms the mode.
+        if (_format == OutputFormat.Tty && StreamingMode.IsSubscribe(commandName))
+        {
+            WriteLine("Reading messages... (press Ctrl-C to quit)");
+        }
+
+        try
+        {
+            await StreamingMode
+                .RunAsync(_connection!, args, renderer, _sink, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Ctrl+C can land in the middle of a frame, and a half-read one cannot be resumed, so
+            // the connection goes rather than being unsubscribed; the next command reconnects.
+            _sink.Flush();
+            await DropConnectionAsync().ConfigureAwait(false);
         }
     }
 
@@ -365,6 +436,13 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
             _connectionOptions.Database = Database;
             _connection = await RespConnection.ConnectAsync(_connectionOptions, cancellationToken).ConfigureAwait(false);
             InTransaction = false;
+
+            // Out-of-band pushes (client-side-caching invalidations, and messages for channels
+            // subscribed to earlier in the session) are marked and printed, unless --show-pushes no.
+            if (_options.ShowPushes ?? true)
+            {
+                _connection.PushVisitor = new PushPrefixVisitor(_renderer, _sink);
+            }
 
             if (_connection.ServerName.Contains("valkey", StringComparison.OrdinalIgnoreCase))
             {
