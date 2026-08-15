@@ -1,0 +1,146 @@
+# CLAUDE.md
+
+redic is a Redis/Valkey command-line client for .NET 10.
+
+**DESIGN.md is the specification.** Read the relevant section before changing behaviour — it
+records not just what the code does but why, including every deliberate deviation from redis-cli
+and the reasoning behind each one. README.md is the user-facing summary. This file is only about
+working in the repo.
+
+## Build and test
+
+```bash
+dotnet build Redic.slnx
+dotnet test Redic.slnx                                          # ~45s, needs a live server
+dotnet test Redic.slnx --filter "FullyQualifiedName~ParityTests"
+```
+
+`-v q` keeps the output to pass/fail counts, which is what you want most of the time. It does *not*
+print assertion messages — for those, re-run the single test at `-v n`:
+
+```bash
+dotnet test Redic.slnx --filter "FullyQualifiedName~My_failing_test" -v n
+```
+
+The built binary lands at `Redic/bin/Debug/net10.0/redic.exe`, which is what to reach for when
+smoke-testing by hand or diffing against `redis-cli`. Note that `Redic.Tests` gets its own copy
+next to the test assembly; `RedicProcess` uses that one, so a test run always exercises a freshly
+built binary.
+
+The test project has `InternalsVisibleTo`, so `internal` types are directly testable — prefer that
+over widening visibility for a test.
+
+### What the tests need
+
+| Dependency | Used by | Absent → |
+|---|---|---|
+| Redis/Valkey on `127.0.0.1:6379` | most of the suite | skip with a message |
+| `redis-cli` on `PATH` | the parity suites | skip |
+| `enable-debug-command local` in redis.conf | `DebugProtocolTests` | skip |
+| db 15 (`REDIC_TEST_DB`) | prefix-isolated tests | — |
+| db 14 (`REDIC_TEST_SCRATCH_DB`) | `--bigkeys`/`--memkeys`, which need a whole database | skip if non-empty |
+
+Skips are deliberate and load-bearing: a test that silently returns early would report green while
+comparing nothing. Use the existing attributes (`RedisFact`, `RedisCliFact`, `RedisDebugFact`,
+`RedisScratchFact`, …) rather than an early `return`. **A run that reports more than 1 skip means
+something is misconfigured** — the one expected skip is the opt-in
+`REDIC_REGENERATE_COMMANDS=1` snapshot regeneration.
+
+Tests are serialized (`DisableTestParallelization`), because they share one database and some
+measure process-wide allocations. Anything that leaves state behind must clean up after itself —
+`BigKeysTests` flushes the scratch db on the way out for exactly this reason.
+
+## Finding your way around
+
+DESIGN.md §3 has the namespace layout. In practice:
+
+| To change… | Start at |
+|---|---|
+| wire parsing | `Protocol/RespReader.cs` — one resumable state machine, `ParseSync` is the core |
+| what a reply looks like | the `IRespVisitor` implementations in `Rendering/` |
+| a command-line flag | `Cli/RedicCommandLine.cs` (bind) + `Cli/RedicOptions.cs` (carry) |
+| a whole new mode | `Modes/` + a `RedicMode` enum value + the switch in `Program.cs` |
+| the prompt, or anything interactive | `Repl/ReplSession.cs` |
+| how a value is decoded | `Codecs/` |
+
+Two things are easy to miss when adding a renderer:
+
+- **attributes** (`|` frames) are metadata, not data. TTY renders them; raw, JSON and CSV skip
+  them, and skipping means *not* consuming an element slot in the parent either.
+- **streamed bodies** arrive through `OnStreamedStringAsync` as a bounded `PipeReader`, so any
+  escaping must be byte-wise and stateless — it will be applied one pipe segment at a time.
+  `RendererTests` has a test asserting streamed and buffered output are identical; keep it.
+
+## How this codebase settles questions
+
+The rule throughout: **verify against redis-cli 8.10.0, don't recall.** Guessing at its output has
+been wrong more often than right — the `--latency-dist` colour ramp, the `--stat` column widths and
+redis-cli's own `--quoted-json` escaping were all different from what looked obvious. Three
+techniques, in order of preference:
+
+1. **Run both and diff.** For anything that terminates. `ParityTests` does this automatically;
+   ad hoc, `diff <(redic …) <(redis-cli -3 …)` (redis-cli defaults to RESP2, so pass `-3`).
+2. **Capture it once** and pin the bytes in a test, for output that is stable but awkward to
+   generate — `--bigkeys` was done this way.
+3. **Read the format strings out of the binary**, for modes that never terminate. Their output
+   cannot be captured at all: redis-cli block-buffers when piped and `timeout` cannot flush a
+   native Windows process, so you get nothing. This works well:
+
+   ```bash
+   P=/c/ProgramData/chocolatey/lib/redis/tools/redis-cli.exe
+   grep -a -o -E "Reading messages[^\x00]{0,60}" "$P"     # locate a known nearby string first
+   python - "$P" <<'PY'
+   import sys, re
+   data = open(sys.argv[1], 'rb').read()
+   i = data.find(b'ANCHOR')
+   print(*[s.decode() for s in re.findall(rb'[\x20-\x7e]{3,90}', data[i-500:i+500])], sep='\n')
+   PY
+   ```
+
+   C literals appear in source order, which makes the field widths and their order readable
+   straight off. Numeric constants can be recovered the same way by searching for their packed
+   `int32` bytes — that is how the `--latency-dist` palettes were found.
+
+When redic deviates, it is because redis-cli is wrong or unstable, and the deviation goes in
+DESIGN.md and README.md with the evidence. Don't add an undocumented one.
+
+## Gotchas that have already cost time
+
+**Control characters leak into source files.** A raw NUL, a `0x01` and two `ESC` bytes have each
+reached a `.cs` file where an escape sequence was meant. They compile and the tests pass, but git
+then classifies the file as binary and it never shows a readable diff again. Write control bytes as
+`(byte)0x1b` in a byte array, or as a C# `\uXXXX` escape typed as literal source text — never as
+the character itself. Check before committing:
+
+```bash
+grep -rlP '[\x00-\x08\x0B\x0C\x0E-\x1F]' --include='*.cs' --include='*.md' \
+     --exclude-dir=bin --exclude-dir=obj .     # silent = clean
+```
+
+**PowerShell is the default shell, and it has no heredocs and no `<` redirection.** Use the Bash
+tool for multi-line commit messages and for `cmd < file`. A PowerShell parse error aborts the whole
+block, including the `dotnet build` you put at the front of it — which is how a stale binary gets
+tested twice.
+
+**`System.CommandLine` is a 3.0 *preview*.** Its API differs from every blog post and from the
+2.0-beta4 shape models tend to produce. DESIGN.md §6.1 has the verified recipes; follow them rather
+than writing from memory, and re-verify with `dotnet-inspect` if unsure.
+
+**Windows TLS is not Linux TLS.** `SslStream` rejects the ephemeral private key
+`X509Certificate2.CreateFromPemFile` produces, with an error that mentions no certificate at all.
+See `TlsDuplexPipe.LoadClientCertificate`.
+
+## Conventions
+
+- **Comments explain why, not what.** The bar: would a reader wonder why this isn't the obvious
+  thing? If yes, say so — ideally naming the constraint or the bug that forced it. Existing
+  comments cite DESIGN.md sections; keep that.
+- **Test names are sentences.** `A_nested_attribute_does_not_consume_an_element_of_its_aggregate`,
+  not `TestAttributes`. When a test guards against a specific past bug, say so in the body.
+- **Integration over unit tests** (project owner's stated preference). Reach for the real server,
+  the real binary and the real `redis-cli`; use canned wire bytes (`RespTestHarness`) only for
+  frames a live server won't produce, and stubs (`StubRespServer`, `TlsRespServer`) only for
+  behaviour it can't be made to produce.
+- **Commits** are one logical change with a body explaining the reasoning and calling out anything
+  surprising that was found along the way. End with the `Co-Authored-By` trailer.
+- Don't merge to `main` or push without being asked.
