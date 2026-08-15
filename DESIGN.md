@@ -4,7 +4,7 @@ A high-performance Redis/Valkey command-line client for .NET, in the spirit of `
 modern interactive UX (PrettyPrompt), first-class RESP3 support, and built-in decoding of
 JSON / gzip / zstd / etc. values.
 
-Status: **Phases 1–4 complete** (see §13); Phase 5 is the remaining P3 backlog. Target: `net10.0`,
+Status: **Phases 1–5 complete** (see §13) — every redis-cli mode in scope. Target: `net10.0`,
 single project `Redic` (split into projects later only if a reusable protocol library falls out of
 it). Sections revised against the as-built code are marked inline.
 
@@ -322,9 +322,9 @@ stdin isn't a tty). Phases: **P1** = MVP, **P2** = follow-up, **P3** = later/nic
 | stdin batch mode (pipe commands, no `-x`) | ✅ P4 | newline-separated commands through the same `ReplSession` the prompt drives |
 | `--scan`, `--pattern`, `--quoted-pattern`, `--count` | ✅ P4 | SCAN loop, one key/line; `--json`/`--csv` do not apply (parity) |
 | `--stat` | ✅ P4 | redis-cli's column layout exactly, widths read out of its binary |
-| `--bigkeys`, `--memkeys`, `--memkeys-samples` | P5 | |
-| `--latency`, `--latency-history`, `--latency-dist`, `--latency-percentiles` | P5 | one-shot when stdout isn't a tty (parity) |
-| `-c` cluster follow (MOVED/ASK) | P5 | reconnect to target, `ASKING`, retry once, print `-> Redirected...` |
+| `--bigkeys`, `--memkeys`, `--memkeys-samples` | ✅ P5 | fixed summary order, unlike redis-cli's unstable one — see §13 |
+| `--latency`, `--latency-history`, `--latency-dist`, `--latency-percentiles`, `--mono` | ✅ P5 | one-shot when stdout isn't a tty (parity, and confirmed) |
+| `-c` cluster follow (MOVED/ASK) | ✅ P5 | reconnect to target, `ASKING`, follow up to 16 hops, print `-> Redirected...` at the prompt only |
 | `--pipe`, `--rdb`, `--replica`, `--eval`, `--ldb`, `--cluster`, `--hotkeys`, `--keystats`, `--lru-test`, `--intrinsic-latency` | out of scope | print "not supported" pointing at redis-cli |
 
 Environment: `REDIC_HISTFILE` (default `~/.redic_history`), `REDISCLI_AUTH`/`REDIC_AUTH`,
@@ -801,6 +801,14 @@ Per project owner preference: integration tests against the real local server
   interrupt. Push delivery is tested with real client-side-caching invalidations
   (`CLIENT TRACKING ON`), which is the only reliable way to make the server push to an idle
   connection.
+- **Scratch database** (Phase 5): `--bigkeys`/`--memkeys` report on a *whole* database, so they
+  cannot share one with the prefix-isolated tests. They use `REDIC_TEST_SCRATCH_DB` (default 14)
+  and flush it before *and after* each test — the "after" matters, because a database left dirty
+  makes the next run skip itself. If it already holds data and was not named explicitly, they skip
+  with an actionable message rather than deleting someone's keys.
+- **Stub servers** (Phases 4–5): `StubRespServer` answers scripted RESP3 replies, which is the only
+  way to test behaviour a standalone server will not produce — cluster `MOVED`/`ASK` redirects in
+  particular. Two of them stand in for two cluster nodes.
 - **TLS fixture**: the integration server is plaintext-only, so `TlsRespServer` generates a
   certificate for the run (naming both `localhost` and 127.0.0.1, so name validation is real) and
   speaks just enough RESP3 to answer `HELLO 3` and a command. Note for future work: on Windows a
@@ -861,9 +869,30 @@ Each phase ends green on integration tests and runnable end-to-end.
   Deferred within-phase: `--quoted-input`, `-4`/`-6`, `--verbose`; key-position completion via
   bounded SCAN (`:set complete-keys on`); §9.3's P2 interactive input encoding. `-s` Unix sockets
   remain implemented-but-untested from Phase 1.
-- **Phase 5 — the P3 backlog.** `--latency` and its variants, `--bigkeys`/`--memkeys`, and `-c`
-  cluster redirect following (§6). These are the last redis-cli modes in scope; `--pipe`,
-  `--rdb`, `--replica`, `--ldb` and `--cluster` management stay out of scope per §1.
+- **Phase 5 — the P3 backlog. ✅ DONE 2026-08-15.** `--latency`/`--latency-history`/
+  `--latency-dist`/`--latency-percentiles`/`--mono`, `--bigkeys`/`--memkeys`/`--memkeys-samples`,
+  and `-c` cluster redirect following. 670 tests green (+1 opt-in skip). `--pipe`, `--rdb`,
+  `--replica`, `--ldb` and `--cluster` management stay out of scope per §1; `--quoted-input`,
+  `-4`/`-6`, `--verbose`, `--hotkeys` and `--keystats` remain unimplemented.
+
+  Notes worth keeping, all of them things the work turned up rather than things it assumed:
+  - redis-cli's formats were recovered from its **binary** (format strings, the `--latency-dist`
+    colour palettes, the `--stat` column widths) wherever the mode never terminates and its output
+    therefore cannot be captured. The `--latency-dist` legend turned out to be a complete
+    specification of its own bucket table, and the recovered colour ramp is green-to-red — not the
+    greyscale-into-yellow one the adjacent mono palette suggests.
+  - **`--bigkeys` summary order is a deliberate deviation.** redis-cli iterates an internal hash
+    table, and the order is not stable between runs on the same data. redic fixes it so successive
+    runs are diffable; parity is enforced by comparing both binaries' output as line *sets*, which
+    still pins every line byte for byte.
+  - **A redirect is an error reply**, so under `-c` top-level errors are captured before rendering
+    and only replayed once they turn out not to be redirects — reusing the mechanism `-e` already
+    needed. Without that, a streaming client prints the `MOVED` before it can act on it.
+  - redis-cli follows redirects unboundedly; redic stops at 16 hops, because two nodes disagreeing
+    about a slot otherwise hang the client rather than reporting anything.
+  - Percentiles use a fixed two-tier histogram (1 µs to 100 ms, then 1 ms to a minute) so memory is
+    constant however long a session runs — the same trade hdr_histogram makes, without the
+    dependency.
 
 Definition of done for redis-cli-parity items: behavior matches the redis-cli docs/source notes
 captured in this document (§6–§8), verified by e2e tests; deviations are deliberate and listed in

@@ -8,8 +8,7 @@ See [DESIGN.md](DESIGN.md) for the full design and rationale.
 
 ## Status
 
-**Phases 1–4 complete** — protocol core, one-shot mode, the interactive REPL, codec pipelines, and
-the remaining modes and formats.
+**Phases 1–5 complete** — every redis-cli mode that is in scope, plus redic's own extensions.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -17,10 +16,12 @@ the remaining modes and formats.
 | 2 | Interactive REPL, `COMMAND DOCS` metadata + embedded fallback, completions | **done** |
 | 3 | Codec pipelines (`--decode`/`--encode`, `\| chain`, `> file`, `:decode`) | **done** |
 | 4 | SUBSCRIBE/MONITOR, `--json`/`--csv`, `--scan`, `--stat`, batch mode, TLS | **done** |
+| 5 | `--latency*`, `--bigkeys`/`--memkeys`, `-c` cluster redirects | **done** |
 
-Still on the backlog: `--latency` and its variants, `--bigkeys`/`--memkeys`, and `-c` cluster
-redirect following. `--pipe`, `--rdb`, `--replica` and the Lua debugger are out of scope — use
-`redis-cli` for those.
+Out of scope, by design: `--pipe`, `--rdb`, `--replica`, `--lru-test`, `--intrinsic-latency`, the
+Lua debugger (`--ldb`) and cluster *management* (`--cluster create/reshard/…`). Use `redis-cli` for
+those. Still unimplemented from redis-cli's surface: `--quoted-input`, `-4`/`-6`, `--verbose`,
+`--hotkeys` and `--keystats`.
 
 ### Codecs
 
@@ -130,6 +131,22 @@ turns validation off entirely. Certificate paths are checked before the connecti
 macOS: .NET's `CipherSuitesPolicy` is not supported on Windows, where redic warns and continues
 rather than failing a command line that works elsewhere.
 
+### Clusters
+
+```bash
+redic -c -h node1 GET user:1        # follows MOVED/ASK to whichever node owns the slot
+```
+
+`-c` follows redirects and stays on the node that answered, sending `ASKING` first when the
+redirect was an `ASK`. The notice — `-> Redirected to slot [1234] located at host:port` — is
+printed only at the prompt, so a script's stdout stays payload-only; the prompt also moves to the
+new node.
+
+Unlike redis-cli, redic gives up after 16 hops rather than following redirects forever: two nodes
+that disagree about a slot would otherwise ping-pong the client indefinitely, and a hang is a worse
+way to learn that than an error. Cluster *management* (`--cluster create/reshard/…`) remains out of
+scope.
+
 ### Finding big keys
 
 ```bash
@@ -200,7 +217,7 @@ under `--no-raw`; `--json` and `--csv` do not apply, matching redis-cli.
 `-x` `-X` `-r` `-i` `--raw` `--no-raw` `--json` `--quoted-json` `--csv` `-d` `-D` `-e` `-t`
 `--show-pushes` `-o` `--decode` `--encode` `--scan` `--pattern` `--quoted-pattern` `--count`
 `--stat` `--latency` `--latency-history` `--latency-dist` `--latency-percentiles` `--mono`
-`--bigkeys` `--memkeys` `--memkeys-samples`
+`--bigkeys` `--memkeys` `--memkeys-samples` `-c`
 `--tls` `--sni` `--cacert` `--cacertdir` `--insecure` `--cert` `--key` `--tls-ciphers`
 `--tls-ciphersuites` `-3` `--help` `--version`
 

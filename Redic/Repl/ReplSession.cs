@@ -211,9 +211,10 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
 
             for (long i = 0; i < parsed.Repeat; i++)
             {
-                RespType type = await _connection!
-                    .ExecuteAsync(args, renderer, cancellationToken)
-                    .ConfigureAwait(false);
+                RespType type = _options.Cluster
+                    ? await ExecuteFollowingRedirectsAsync(args, renderer, cancellationToken).ConfigureAwait(false)
+                    : await _connection!.ExecuteAsync(args, renderer, cancellationToken).ConfigureAwait(false);
+
                 _sink.Flush();
                 TrackStateChange(parsed, type);
             }
@@ -241,6 +242,46 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
         {
             fileSink?.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Runs a command under <c>-c</c>, following <c>MOVED</c>/<c>ASK</c> redirects and moving the
+    /// session — prompt included — to whichever node answered (DESIGN.md §6).
+    /// </summary>
+    private async Task<RespType> ExecuteFollowingRedirectsAsync(
+        IReadOnlyList<CommandArg> args,
+        IRespVisitor renderer,
+        CancellationToken cancellationToken)
+    {
+        ClusterResult result = await ClusterRedirect.ExecuteAsync(
+            _connection!,
+            args,
+            _ => renderer,
+            async (host, port) =>
+            {
+                // Updating the options is what moves the prompt to the new node, the way
+                // redis-cli refreshes its own after a redirect.
+                _connectionOptions.Host = host;
+                _connectionOptions.Port = port;
+                _connectionOptions.UnixSocket = null;
+                _connectionOptions.Database = Database;
+
+                RespConnection moved = await RespConnection
+                    .ConnectAsync(_connectionOptions, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (_options.ShowPushes ?? _format == OutputFormat.Tty)
+                {
+                    moved.PushVisitor = new PushPrefixVisitor(_renderer, _sink);
+                }
+
+                return moved;
+            },
+            redirect => WriteLine(ClusterRedirect.Describe(redirect)),
+            cancellationToken).ConfigureAwait(false);
+
+        _connection = result.Connection;
+        return result.Type;
     }
 
     /// <summary>

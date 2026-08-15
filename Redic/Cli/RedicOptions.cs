@@ -134,6 +134,9 @@ public sealed class RedicOptions
     /// <summary><c>--mono</c>: the greyscale palette for <c>--latency-dist</c>.</summary>
     public bool Mono { get; set; }
 
+    /// <summary><c>-c</c>: follow <c>MOVED</c>/<c>ASK</c> redirects from a cluster.</summary>
+    public bool Cluster { get; set; }
+
     /// <summary>
     /// <c>--memkeys-samples</c>: how many elements <c>MEMORY USAGE</c> samples. Null omits the
     /// clause entirely and lets the server decide.

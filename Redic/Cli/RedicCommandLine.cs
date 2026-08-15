@@ -66,6 +66,7 @@ internal sealed class RedicCommandLine
     private readonly Option<bool> _latencyDist = new("--latency-dist") { Description = "Show a coloured latency distribution chart." };
     private readonly Option<bool> _mono = new("--mono") { Description = "Use a greyscale palette for --latency-dist." };
     private readonly Option<string> _latencyPercentiles = new("--latency-percentiles") { Description = "Comma-separated percentiles to report (default 50,99,99.9)." };
+    private readonly Option<bool> _cluster = new("-c") { Description = "Follow MOVED/ASK redirects from a cluster." };
     private readonly Option<bool> _bigKeys = new("--bigkeys") { Description = "Sample the keyspace for the biggest key of each type." };
     private readonly Option<bool> _memKeys = new("--memkeys") { Description = "As --bigkeys, but measured with MEMORY USAGE." };
     private readonly Option<int> _memKeysSamples = new("--memkeys-samples") { Description = "Elements MEMORY USAGE samples per key; implies --memkeys." };
@@ -147,6 +148,7 @@ internal sealed class RedicCommandLine
         Root.Options.Add(_latencyDist);
         Root.Options.Add(_mono);
         Root.Options.Add(_latencyPercentiles);
+        Root.Options.Add(_cluster);
         Root.Options.Add(_bigKeys);
         Root.Options.Add(_memKeys);
         Root.Options.Add(_memKeysSamples);
@@ -247,6 +249,7 @@ internal sealed class RedicCommandLine
         }
 
         options.NoAuthWarning = result.GetValue(_noAuthWarning);
+        options.Cluster = result.GetValue(_cluster);
 
         if (result.GetValue(_askPass))
         {
