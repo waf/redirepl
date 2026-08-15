@@ -14,8 +14,43 @@ See [DESIGN.md](DESIGN.md) for the full design and rationale.
 |---|---|---|
 | 1 | RESP3 protocol layer, streaming bodies, TTY/raw renderers, one-shot CLI | **done** |
 | 2 | Interactive REPL, `COMMAND DOCS` metadata + embedded fallback, completions | **done** |
-| 3 | Codec pipelines (`--decode`/`--encode`, `\| chain`, `> file`, `:decode`) | not started |
+| 3 | Codec pipelines (`--decode`/`--encode`, `\| chain`, `> file`, `:decode`) | **done** |
 | 4 | SUBSCRIBE/MONITOR modes, `--json`/`--csv`, `--scan`, stdin batch mode, TLS | not started |
+
+### Codecs
+
+The gap redis-cli never filled: values that are compressed or JSON display as themselves.
+
+```bash
+redic --decode auto GET session:123          # sniff gzip/zstd/lz4/zlib, then pretty-print JSON
+redic --decode zstd,json GET big:key         # explicit chain
+redic --decode gzip -o value.bin GET big:key # decode straight to a file
+redic --encode gzip -x SET key < file.json   # compress before storing
+redic --encode json -x SET key < file.json   # validate and minify before storing
+```
+
+In the REPL, a chain or a redirect can be appended to any command:
+
+```
+127.0.0.1:6379> GET session:123 | gzip,json     # decode this reply
+127.0.0.1:6379> GET big:key | zstd > value.json # decode and write to a file
+127.0.0.1:6379> :decode auto                    # session default
+```
+
+Transforms are `gzip zlib deflate br zstd lz4 base64 hex`; terminal formatters are
+`json utf8 hex raw`. `hex` is both, so position decides: last means "show me hex", earlier means
+"decode hex text". A trailing `| …` is only treated as a chain when every segment names a codec, so
+`SET k "|"` and `LPUSH l | somekey` still work as ordinary arguments.
+
+Decoding applies to bulk-string values anywhere in a reply — `HGETALL | zstd,json` decodes each
+field value — but never to map keys. A transform-only chain composes as a pure stream, so a value
+too large to buffer is decoded on its way to the terminal.
+
+**Failure semantics.** An explicit chain is an assertion, so a stage that fails prints a diagnostic
+to **stderr**, shows the output of the last stage that worked, and leaves the exit code alone — a
+decode failure is a display concern, not a command failure. `auto` never reports an error, because
+each of its stages was a guess. An `--encode` failure is the opposite: fatal, because storing bytes
+the user did not ask for is worse than refusing.
 
 ### The REPL
 
@@ -47,7 +82,8 @@ blocking commands — which are Phase 4.
 ### Implemented flags
 
 `-h` `-p` `-s` `-n` `-a` `--user` `--pass` `--askpass` `--no-auth-warning` `-u` `--name`
-`-x` `-X` `-r` `-i` `--raw` `--no-raw` `-d` `-D` `-e` `-t` `--show-pushes` `-o` `-3` `--help` `--version`
+`-x` `-X` `-r` `-i` `--raw` `--no-raw` `-d` `-D` `-e` `-t` `--show-pushes` `-o` `--decode` `--encode`
+`-3` `--help` `--version`
 
 `REDIC_AUTH` and `REDISCLI_AUTH` are honoured for the password.
 
@@ -112,6 +148,16 @@ tty. It implies `--raw -D ""`, so the file holds exactly the value bytes.
 **Auth failures are fatal.** `AUTH` is folded into the `HELLO 3` handshake, so bad credentials fail
 the connection. redis-cli sends `AUTH` separately, prints `AUTH failed: …` and carries on with an
 unauthenticated connection.
+
+### JSON formatting is bounded, not spilled
+
+DESIGN.md §9.1 anticipated the JSON formatter reading through a spill-to-temp-file buffer above
+64 MB. It instead formats atomically into memory and declines above that size, falling back to raw
+with a diagnostic. Spilling buys nothing once the fallback is required: showing the previous
+stage's bytes means the outcome has to be known *before* anything reaches stdout, so a streaming
+formatter would already have emitted a partial document. Pretty-printing 64 MB of JSON to a
+terminal is not a real use case; decoding a value that large still streams, it just is not
+re-indented.
 
 ### Known gap
 

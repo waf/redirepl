@@ -197,10 +197,12 @@ public sealed class CodecPipelineTests
         Assert.True(CodecPipeline.RequiresBuffering(CodecChain.Auto));
         Assert.True(CodecPipeline.RequiresBuffering(CodecChain.Parse("gzip,json")));
 
+        // hex is an output-side encoding, so it cannot be applied while reading.
+        Assert.True(CodecPipeline.RequiresBuffering(CodecChain.Parse("zstd,hex")));
+
         // These compose as pure streams, so a huge value never has to be buffered.
         Assert.False(CodecPipeline.RequiresBuffering(CodecChain.Parse("gzip")));
         Assert.False(CodecPipeline.RequiresBuffering(CodecChain.Parse("gzip,utf8")));
-        Assert.False(CodecPipeline.RequiresBuffering(CodecChain.Parse("zstd,hex")));
     }
 
     [Fact]

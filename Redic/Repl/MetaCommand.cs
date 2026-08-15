@@ -10,6 +10,7 @@ public sealed record MetaCommand(string Name, string Usage, string Summary)
     [
         new(":help", ":help", "Show redic's own help."),
         new(":set", ":set hints on|off", "Change a session setting."),
+        new(":decode", ":decode <chain|off>", "Decode reply values for the rest of the session."),
     ];
 
     public static MetaCommand? Find(string name)

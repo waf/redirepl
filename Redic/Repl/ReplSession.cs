@@ -2,6 +2,7 @@ using PrettyPrompt;
 using PrettyPrompt.Consoles;
 using PrettyPrompt.Highlighting;
 using Redic.Cli;
+using Redic.Codecs;
 using Redic.Metadata;
 using Redic.Protocol;
 using Redic.Rendering;
@@ -23,6 +24,9 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
     private readonly ConnectionOptions _connectionOptions;
 
     private RespConnection? _connection;
+
+    /// <summary>Session-wide decode chain set with <c>:decode</c>; null means values are shown as-is.</summary>
+    private CodecChain? _decode;
 
     public ReplSession(RedicOptions options, OutputSink sink, bool colors)
     {
@@ -168,15 +172,39 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
             args.Add(new CommandArg(token.Value));
         }
 
+        OutputSink? fileSink = null;
         try
         {
+            IRespVisitor renderer = _renderer;
+
+            if (parsed.OutputFile is { } path)
+            {
+                // Same contract as -o: exact value bytes, no reply terminator.
+                fileSink = new OutputSink(File.Create(path), ownsStream: true);
+                renderer = new RawRenderer(fileSink, "\n"u8.ToArray(), []);
+            }
+
+            // A per-command `| chain` overrides the session default set with :decode.
+            CodecChain? chain = parsed.Decode ?? _decode;
+            if (chain is not null)
+            {
+                renderer = new DecodingVisitor(renderer, chain, Console.Error);
+            }
+
             for (long i = 0; i < parsed.Repeat; i++)
             {
                 RespType type = await _connection!
-                    .ExecuteAsync(args, _renderer, cancellationToken)
+                    .ExecuteAsync(args, renderer, cancellationToken)
                     .ConfigureAwait(false);
                 _sink.Flush();
                 TrackStateChange(parsed, type);
+            }
+
+            if (parsed.OutputFile is { } written)
+            {
+                fileSink!.Dispose();
+                fileSink = null;
+                WriteLine($"(wrote {new FileInfo(written).Length:N0} bytes to {written})");
             }
         }
         catch (OperationCanceledException)
@@ -190,6 +218,10 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
         {
             WriteLine($"Error: {ex.Message}");
             await DropConnectionAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            fileSink?.Dispose();
         }
     }
 
@@ -243,6 +275,30 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
                 }
 
                 WriteLine("Usage: :set hints on|off");
+                return;
+
+            case ":DECODE":
+                if (args.Count != 2)
+                {
+                    WriteLine($"Usage: :decode <chain|off>   (current: {_decode?.Spec ?? "off"})");
+                    return;
+                }
+
+                if (string.Equals(args[1].Text, "off", StringComparison.OrdinalIgnoreCase))
+                {
+                    _decode = null;
+                    WriteLine("decode off");
+                    return;
+                }
+
+                if (!CodecChain.TryParse(args[1].Text, out CodecChain chain, out string chainError))
+                {
+                    WriteLine(chainError);
+                    return;
+                }
+
+                _decode = chain;
+                WriteLine($"decode {chain.Spec}");
                 return;
 
             default:

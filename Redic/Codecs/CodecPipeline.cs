@@ -25,10 +25,11 @@ public static class CodecPipeline
 
     /// <summary>
     /// True when the chain cannot be applied as a pure stream and needs the whole value in memory:
-    /// <c>auto</c> has to sniff and re-sniff, and JSON has to validate before emitting anything.
+    /// <c>auto</c> has to sniff and re-sniff, JSON has to validate before emitting anything, and
+    /// hex is an output-side encoder rather than a read-side one.
     /// </summary>
     public static bool RequiresBuffering(CodecChain chain) =>
-        chain.IsAuto || chain.Formatter == CodecFormatter.Json;
+        chain.IsAuto || chain.Formatter is CodecFormatter.Json or CodecFormatter.Hex;
 
     public static DecodeResult Decode(CodecChain chain, in ReadOnlySequence<byte> payload)
     {

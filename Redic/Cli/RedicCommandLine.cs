@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.CommandLine.Help;
 using System.Text;
+using Redic.Codecs;
 
 namespace Redic.Cli;
 
@@ -38,6 +39,8 @@ internal sealed class RedicCommandLine
     private readonly Option<bool> _exitOnError = new("-e") { Description = "Return exit code 1 if the command returns an error reply." };
     private readonly Option<double> _connectTimeout = new("-t") { Description = "Server connection timeout in seconds." };
     private readonly Option<string> _showPushes = new("--show-pushes") { Description = "Whether to print RESP3 push messages (yes|no)." };
+    private readonly Option<string> _decode = new("--decode") { Description = "redic extension: decode reply values through a codec chain, e.g. auto or zstd,json." };
+    private readonly Option<string> _encode = new("--encode") { Description = "redic extension: encode the stdin argument through a codec chain before sending it." };
     private readonly Option<string> _outputFile = new("-o") { Description = "redic extension: stream the reply payload to <file>." };
     private readonly Option<bool> _resp2 = new("-2") { Description = "Not supported: redic speaks RESP3 only." };
     private readonly Option<bool> _resp3 = new("-3") { Description = "Use RESP3 (already the default; accepted for redis-cli compatibility)." };
@@ -93,6 +96,8 @@ internal sealed class RedicCommandLine
         Root.Options.Add(_exitOnError);
         Root.Options.Add(_connectTimeout);
         Root.Options.Add(_showPushes);
+        Root.Options.Add(_decode);
+        Root.Options.Add(_encode);
         Root.Options.Add(_outputFile);
         Root.Options.Add(_resp2);
         Root.Options.Add(_resp3);
@@ -207,6 +212,26 @@ internal sealed class RedicCommandLine
         options.ExitOnError = result.GetValue(_exitOnError);
         options.ConnectTimeout = result.GetValue(_connectTimeout);
         options.OutputFile = result.GetValue(_outputFile);
+
+        if (result.GetValue(_decode) is { } decode)
+        {
+            if (!CodecChain.TryParse(decode, out CodecChain chain, out error))
+            {
+                return false;
+            }
+
+            options.Decode = chain;
+        }
+
+        if (result.GetValue(_encode) is { } encode)
+        {
+            if (!CodecEncoder.TryParseChain(encode, out IReadOnlyList<string> steps, out error))
+            {
+                return false;
+            }
+
+            options.Encode = steps;
+        }
 
         if (result.GetValue(_multiBulkDelimiter) is { } multiBulk)
         {

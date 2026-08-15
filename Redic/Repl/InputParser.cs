@@ -1,3 +1,4 @@
+using Redic.Codecs;
 using System.Text;
 
 namespace Redic.Repl;
@@ -44,6 +45,12 @@ public static class InputParser
             return ParsedCommand.Empty;
         }
 
+        ExtractSuffixes(tokens, out CodecChain? decode, out string? outputFile);
+        if (tokens.Count == 0)
+        {
+            return ParsedCommand.Empty;
+        }
+
         long repeat = 1;
         int firstArgument = 0;
 
@@ -65,8 +72,45 @@ public static class InputParser
             Repeat = repeat,
             Tokens = tokens,
             FirstArgumentIndex = firstArgument,
+            Decode = decode,
+            OutputFile = outputFile,
         };
     }
+
+    /// <summary>
+    /// Strips the trailing <c>| chain</c> and <c>&gt; file</c> suffixes (DESIGN.md §9.3).
+    /// </summary>
+    /// <remarks>
+    /// They are only recognised when <c>|</c> or <c>&gt;</c> is an unquoted standalone token, and
+    /// for <c>|</c> only when every segment of what follows names a codec. That is what keeps
+    /// <c>SET k "|"</c> and <c>LPUSH l &gt;</c> working as ordinary arguments — a Redis client must
+    /// not swallow values that happen to look like shell syntax.
+    /// </remarks>
+    private static void ExtractSuffixes(List<InputToken> tokens, out CodecChain? decode, out string? outputFile)
+    {
+        decode = null;
+        outputFile = null;
+
+        // Rightmost first: `GET k | zstd > out.bin` writes the decoded value.
+        if (tokens.Count >= 2 && IsStandalone(tokens[^2], (byte)'>'))
+        {
+            outputFile = tokens[^1].Text;
+            tokens.RemoveRange(tokens.Count - 2, 2);
+        }
+
+        // TryParse already fails unless every segment names a codec, which is exactly the rule
+        // that separates a chain from an ordinary argument.
+        if (tokens.Count >= 2 &&
+            IsStandalone(tokens[^2], (byte)'|') &&
+            CodecChain.TryParse(tokens[^1].Text, out CodecChain chain, out _))
+        {
+            decode = chain;
+            tokens.RemoveRange(tokens.Count - 2, 2);
+        }
+    }
+
+    private static bool IsStandalone(InputToken token, byte symbol) =>
+        token.Kind == InputTokenKind.Unquoted && token.Value is [var only] && only == symbol;
 
     /// <summary>
     /// Splits <paramref name="line"/> into tokens, recording each token's span in the original text
@@ -351,6 +395,12 @@ public sealed record ParsedCommand
 
     /// <summary>Index into <see cref="Tokens"/> at which the command itself starts.</summary>
     public required int FirstArgumentIndex { get; init; }
+
+    /// <summary>The per-command decode chain from a trailing <c>| chain</c>, if any.</summary>
+    public CodecChain? Decode { get; init; }
+
+    /// <summary>The destination from a trailing <c>&gt; file</c>, if any.</summary>
+    public string? OutputFile { get; init; }
 
     public string? Error { get; init; }
 

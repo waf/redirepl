@@ -130,12 +130,17 @@ public static class JsonFormatter
     {
         string message = exception.Message;
 
-        // Trim the framework's " Path: $ | LineNumber: 0 | BytePositionInLine: 3." suffix and
-        // restate the position more compactly.
-        int pathIndex = message.IndexOf(" Path:", StringComparison.Ordinal);
-        if (pathIndex > 0)
+        // Trim the framework's trailing " Path: $ | LineNumber: 0 | BytePositionInLine: 3."
+        // detail — which appears with or without the Path segment — and restate the position
+        // more compactly.
+        foreach (string marker in new[] { " Path:", " LineNumber:" })
         {
-            message = message[..pathIndex];
+            int index = message.IndexOf(marker, StringComparison.Ordinal);
+            if (index > 0)
+            {
+                message = message[..index];
+                break;
+            }
         }
 
         return exception.LineNumber is { } line && exception.BytePositionInLine is { } column

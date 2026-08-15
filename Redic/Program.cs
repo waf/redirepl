@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using Redic.Cli;
+using Redic.Codecs;
 using Redic.Modes;
 using Redic.Protocol;
 using Redic.Rendering;
@@ -71,6 +72,13 @@ internal static class Program
             // Ctrl+C. System.CommandLine swallows this into a bare exit code (dotnet/command-line-api#2808),
             // so it is handled here instead.
             return 130;
+        }
+        catch (CodecException ex)
+        {
+            // An encode chain that cannot be applied is fatal: better to store nothing than the
+            // wrong bytes (DESIGN.md §9.4).
+            Console.Error.WriteLine($"redic: {ex.Message}");
+            return ExitCodes.Error;
         }
         catch (IOException ex)
         {

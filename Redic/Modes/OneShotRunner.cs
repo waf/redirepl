@@ -1,4 +1,5 @@
 using Redic.Cli;
+using Redic.Codecs;
 using Redic.Protocol;
 using Redic.Rendering;
 using System.Text;
@@ -28,7 +29,12 @@ internal static class OneShotRunner
             ? new RawRenderer(sink, options.MultiBulkDelimiter, options.CommandDelimiter)
             : new TtyRenderer(sink, colors);
 
-        using var stdinPayload = await ReadStdinPayloadAsync(options, cancellationToken).ConfigureAwait(false);
+        if (options.Decode is { } decode)
+        {
+            renderer = new DecodingVisitor(renderer, decode, Console.Error);
+        }
+
+        using IArgPayload? stdinPayload = await ReadStdinPayloadAsync(options, cancellationToken).ConfigureAwait(false);
         if (!TryBuildCommand(options, stdinPayload, out List<CommandArg> args, out string commandError))
         {
             Console.Error.WriteLine($"redic: {commandError}");
@@ -75,13 +81,21 @@ internal static class OneShotRunner
         return sawError && options.ExitOnError ? ExitCodes.Error : ExitCodes.Ok;
     }
 
-    private static async ValueTask<SpooledPayload?> ReadStdinPayloadAsync(
+    private static async ValueTask<IArgPayload?> ReadStdinPayloadAsync(
         RedicOptions options,
         CancellationToken cancellationToken)
     {
         if (!options.StdinLastArg && options.StdinTag is null)
         {
             return null;
+        }
+
+        if (options.Encode.Count > 0)
+        {
+            // The encoder spools the result itself, so stdin is never buffered twice.
+            return await CodecEncoder
+                .EncodeAsync(options.Encode, Console.OpenStandardInput(), cancellationToken)
+                .ConfigureAwait(false);
         }
 
         // Buffered up front because RESP bulk strings are length-prefixed, and because -r re-sends
@@ -93,7 +107,7 @@ internal static class OneShotRunner
 
     private static bool TryBuildCommand(
         RedicOptions options,
-        SpooledPayload? stdin,
+        IArgPayload? stdin,
         out List<CommandArg> args,
         out string error)
     {

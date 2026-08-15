@@ -1,3 +1,4 @@
+using Redic.Codecs;
 using Redic.Protocol;
 
 namespace Redic.Cli;
@@ -59,6 +60,18 @@ public sealed class RedicOptions
 
     /// <summary><c>-o &lt;file&gt;</c>: redic extension — stream the reply payload to a file.</summary>
     public string? OutputFile { get; set; }
+
+    /// <summary>
+    /// <c>--decode &lt;chain&gt;</c>: redic extension — decode reply values through a codec chain.
+    /// Null leaves payloads untouched.
+    /// </summary>
+    public CodecChain? Decode { get; set; }
+
+    /// <summary>
+    /// <c>--encode &lt;chain&gt;</c>: redic extension — transform the stdin argument before sending.
+    /// Empty leaves it untouched.
+    /// </summary>
+    public IReadOnlyList<string> Encode { get; set; } = [];
 
     public string[] Command { get; set; } = [];
 
