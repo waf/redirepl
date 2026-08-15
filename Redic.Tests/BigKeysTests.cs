@@ -9,26 +9,12 @@ namespace Redic.Tests;
 /// </summary>
 /// <remarks>
 /// These modes report on an entire database, so they cannot share one with the prefix-isolated
-/// tests: they run against <see cref="RedisAvailability.ScratchDatabase"/>, which is flushed first
-/// and which the suite refuses to touch unless it is already empty or was named explicitly.
+/// tests: they run against <see cref="RedisAvailability.ScratchDatabase"/>, which each test flushes
+/// before seeding it.
 /// </remarks>
-public sealed class BigKeysTests : IAsyncLifetime
+public sealed class BigKeysTests
 {
-    public Task InitializeAsync() => Task.CompletedTask;
-
-    /// <summary>
-    /// Leaves the scratch database empty. Without this the next run finds keys there and skips
-    /// itself, since the guard refuses to flush a database it was not told it owns.
-    /// </summary>
-    public async Task DisposeAsync()
-    {
-        if (RedisAvailability.ScratchSkipReason is null)
-        {
-            await FlushScratchAsync();
-        }
-    }
-
-    [RedisScratchCliFact]
+    [RedisCliFact]
     public async Task Bigkeys_output_matches_redis_cli_line_for_line()
     {
         await SeedAsync();
@@ -44,7 +30,7 @@ public sealed class BigKeysTests : IAsyncLifetime
         Assert.Equal(SortedLines(theirs), SortedLines(mine));
     }
 
-    [RedisScratchCliFact]
+    [RedisCliFact]
     public async Task Memkeys_output_matches_redis_cli_line_for_line()
     {
         await SeedAsync();
@@ -59,7 +45,7 @@ public sealed class BigKeysTests : IAsyncLifetime
         Assert.DoesNotContain("members", mine.Stdout);
     }
 
-    [RedisScratchCliFact]
+    [RedisCliFact]
     public async Task Memkeys_samples_is_passed_through_and_implies_memkeys()
     {
         await SeedAsync();
@@ -70,7 +56,7 @@ public sealed class BigKeysTests : IAsyncLifetime
         Assert.Equal(SortedLines(theirs), SortedLines(mine));
     }
 
-    [RedisScratchFact]
+    [RedisFact]
     public async Task Bigkeys_reports_the_biggest_key_of_each_type_in_a_fixed_order()
     {
         await SeedAsync();
@@ -98,7 +84,7 @@ public sealed class BigKeysTests : IAsyncLifetime
         Assert.Equal(["strings", "lists", "sets", "hashs", "zsets", "streams"], counts);
     }
 
-    [RedisScratchFact]
+    [RedisFact]
     public async Task An_empty_keyspace_still_reports_every_type()
     {
         await FlushScratchAsync();
@@ -111,7 +97,7 @@ public sealed class BigKeysTests : IAsyncLifetime
         Assert.Contains("0 strings with 0 bytes (00.00% of keys, avg size 0.00)", result.Stdout);
     }
 
-    [RedisScratchFact]
+    [RedisFact]
     public async Task A_binary_key_name_is_quoted_the_way_the_human_format_quotes_it()
     {
         await FlushScratchAsync();

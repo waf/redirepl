@@ -11,7 +11,7 @@ working in the repo.
 
 ```bash
 dotnet build Redic.slnx
-dotnet test Redic.slnx                                          # ~45s, needs a live server
+dotnet test Redic.slnx                                          # ~55s, needs Docker
 dotnet test Redic.slnx --filter "FullyQualifiedName~ParityTests"
 ```
 
@@ -34,21 +34,28 @@ over widening visibility for a test.
 
 | Dependency | Used by | Absent → |
 |---|---|---|
-| Redis/Valkey on `127.0.0.1:6379` | most of the suite | skip with a message |
+| Docker | most of the suite | skip with a message |
 | `redis-cli` on `PATH` | the parity suites | skip |
-| `enable-debug-command local` in redis.conf | `DebugProtocolTests` | skip |
-| db 15 (`REDIC_TEST_DB`) | prefix-isolated tests | — |
-| db 14 (`REDIC_TEST_SCRATCH_DB`) | `--bigkeys`/`--memkeys`, which need a whole database | skip if non-empty |
+
+There is nothing to install or configure: `RedisAvailability` starts one Testcontainers
+`redis:8.10.0` container per test run and everything reads its mapped host/port from there. The
+version is pinned to the one the parity suites diff against; the container is started with
+`--enable-debug-command yes` so `DebugProtocolTests` needs no `redis.conf` edit. Cleanup is the
+Testcontainers resource reaper's job, since xUnit v2 has no assembly-wide teardown. DESIGN.md §12
+has the rest, including why `redis-cli` itself is *not* containerised.
+
+The suite owns the whole server, so it flushes freely and needs no guard before doing so. It keeps
+db 15 for the prefix-isolated tests and db 14 for `--bigkeys` / `--memkeys`, which report on a
+whole database and so cannot share one.
 
 Skips are deliberate and load-bearing: a test that silently returns early would report green while
-comparing nothing. Use the existing attributes (`RedisFact`, `RedisCliFact`, `RedisDebugFact`,
-`RedisScratchFact`, …) rather than an early `return`. **A run that reports more than 1 skip means
-something is misconfigured** — the one expected skip is the opt-in
-`REDIC_REGENERATE_COMMANDS=1` snapshot regeneration.
+comparing nothing. Use the existing attributes (`RedisFact`, `RedisTheory`, `RedisCliFact`, …)
+rather than an early `return`. **A run that reports more than 1 skip means something is
+misconfigured** — the one expected skip is the opt-in `REDIC_REGENERATE_COMMANDS=1` snapshot
+regeneration.
 
-Tests are serialized (`DisableTestParallelization`), because they share one database and some
-measure process-wide allocations. Anything that leaves state behind must clean up after itself —
-`BigKeysTests` flushes the scratch db on the way out for exactly this reason.
+Tests are serialized (`DisableTestParallelization`), because they share one server and some measure
+process-wide allocations. Anything that leaves state behind must clean up after itself.
 
 ## Finding your way around
 

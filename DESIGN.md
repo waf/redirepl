@@ -8,9 +8,9 @@ Status: **Phases 1–5 complete** (see §13) — every redis-cli mode in scope. 
 single project `Redic` (split into projects later only if a reusable protocol library falls out of
 it). Sections revised against the as-built code are marked inline.
 
-Verified environment: local dev server is **Redis 8.10.0**, standalone, RESP3-capable
-(`HELLO 3` handshake verified), with the `vectorset` module compiled in. Integration tests run
-against it at `127.0.0.1:6379`.
+Verified environment: **Redis 8.10.0**, standalone, RESP3-capable (`HELLO 3` handshake verified),
+with the bundled modules (`search`, `vectorset`, `timeseries`, `bf`, `ReJSON`) loaded. Integration
+tests run against a `redis:8.10.0` container they start themselves (§12).
 
 ---
 
@@ -756,20 +756,41 @@ Everything above is server-neutral by design: RESP3 + `HELLO` negotiation, live 
 
 ## 12. Testing strategy — integration-first
 
-Per project owner preference: integration tests against the real local server
-(`127.0.0.1:6379`, Redis 8.10.0), not unit-test mocks. xUnit project `Redic.Tests`.
+Per project owner preference: integration tests against a real server, not unit-test mocks. xUnit
+project `Redic.Tests`.
 
-- **Isolation**: each test class uses `SELECT 15` (configurable via `REDIC_TEST_DB`) and a
-  unique run prefix `t:{guid}:`; collection fixture flushes only its own keys (`SCAN MATCH
-  t:{guid}:*` + `UNLINK`) — never `FLUSHALL`. Skip-with-message if the server is unreachable.
+- **The server**: `RedisAvailability` starts one **Testcontainers** `redis:8.10.0` container per
+  test run and exposes its mapped host/port; everything else in the suite reads those. The version
+  is pinned because the parity suites diff byte-for-byte against redis-cli 8.10.0. What follows
+  from owning the server outright:
+  - **Nothing to configure.** The container is started with `--enable-debug-command yes`, which is
+    what `DEBUG PROTOCOL` needs and is an **immutable startup config**, so it cannot be a
+    `CONFIG SET`. `local` does *not* work: a port-mapped client reaches the server from the Docker
+    gateway address, not from 127.0.0.1. Enabling `DEBUG` wholesale is acceptable only because the
+    server is a throwaway — it includes `SEGFAULT`, `PANIC` and `SLEEP`.
+  - **No shared state to defend.** The suite may flush databases freely; nothing it does can reach
+    a developer's own data.
+  - **Reproducible metadata.** The opt-in `REDIC_REGENERATE_COMMANDS=1` snapshot regeneration reads
+    `COMMAND DOCS` from the pinned image, so it produces the same `commands.json` on any machine.
+    That image bundles `search`, `vectorset`, `timeseries`, `bf` and `ReJSON`, so their commands
+    are in scope.
+  - **Cleanup is Ryuk's.** xUnit v2 has no assembly-wide teardown hook, so nothing stops the
+    container explicitly; the Testcontainers resource reaper removes it when the test process
+    exits, however it exits.
+  - **Docker is the one hard prerequisite**, and its absence is a skip-with-reason, not a failure.
+  - **`redis-cli` on `PATH` is the other**, for the parity suites, and it is deliberately *not*
+    containerised: those comparisons pipe stdin and assert raw stdout bytes, and `docker exec`
+    supports neither.
+- **Isolation**: each test class uses `SELECT 15` and a unique run prefix `t:{guid}:`; collection
+  fixture flushes only its own keys (`SCAN MATCH t:{guid}:*` + `UNLINK`) — never `FLUSHALL`. This
+  keeps the suites independent of each other, which is what the serialized-but-shared-server
+  design needs.
 - **Protocol tests** (in-process, `RespConnection` API): round-trip every RESP3 type using
   `DEBUG PROTOCOL <type>`. Corrected facts from Phase 1: the supported type list is
   `string|integer|double|bignum|null|array|set|map|attrib|push|verbatim|true|false` (there is
-  **no `err`**, and `push`/`attrib` send that frame *plus* a following real reply);
-  `DEBUG` requires `enable-debug-command local` in redis.conf — an **immutable startup config**
-  (enabled on the local server 2026-08-15; if it ever reverts, `DebugProtocolTests` skip and the
-  canned-bytes harness `Redic.Tests/Infrastructure/RespTestHarness.cs` still covers every type
-  offline); huge-value streaming
+  **no `err`**, and `push`/`attrib` send that frame *plus* a following real reply). The
+  canned-bytes harness `Redic.Tests/Infrastructure/RespTestHarness.cs` covers every type offline as
+  well, for the frames a server will not produce. Also: huge-value streaming
   (SET 100 MB random, GET asserting content hash and bounded `GC.GetAllocatedBytesForCurrentThread`);
   binary-safety (values containing `\r\n\0` and every byte 0–255).
 - **End-to-end CLI tests**: run the published `redic` binary as a subprocess with args + piped
@@ -802,10 +823,8 @@ Per project owner preference: integration tests against the real local server
   (`CLIENT TRACKING ON`), which is the only reliable way to make the server push to an idle
   connection.
 - **Scratch database** (Phase 5): `--bigkeys`/`--memkeys` report on a *whole* database, so they
-  cannot share one with the prefix-isolated tests. They use `REDIC_TEST_SCRATCH_DB` (default 14)
-  and flush it before *and after* each test — the "after" matters, because a database left dirty
-  makes the next run skip itself. If it already holds data and was not named explicitly, they skip
-  with an actionable message rather than deleting someone's keys.
+  cannot share one with the prefix-isolated tests. They own db 14 and flush it before seeding. The
+  flush needs no guard in front of it: the container holds nothing but what the suite put there.
 - **Stub servers** (Phases 4–5): `StubRespServer` answers scripted RESP3 replies, which is the only
   way to test behaviour a standalone server will not produce — cluster `MOVED`/`ASK` redirects in
   particular. Two of them stand in for two cluster nodes.

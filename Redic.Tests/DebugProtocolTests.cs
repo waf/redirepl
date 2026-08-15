@@ -17,14 +17,14 @@ namespace Redic.Tests;
 /// first element.
 /// </para>
 /// <para>
-/// Requires <c>enable-debug-command local</c> in redis.conf (an immutable startup config); the
-/// tests skip with that instruction when it is off.
+/// <c>DEBUG</c> is a protected command gated by an immutable startup config, so the test container
+/// is started with <c>--enable-debug-command yes</c> (see <see cref="RedisAvailability"/>).
 /// </para>
 /// </remarks>
 [Collection(RedisCollection.Name)]
 public sealed class DebugProtocolTests(RedisFixture redis)
 {
-    [RedisDebugTheory]
+    [RedisTheory]
     [InlineData("string", RespType.BulkString)]
     [InlineData("integer", RespType.Integer)]
     [InlineData("double", RespType.Double)]
@@ -43,7 +43,7 @@ public sealed class DebugProtocolTests(RedisFixture redis)
         Assert.Equal(expected, value.Type);
     }
 
-    [RedisDebugFact]
+    [RedisFact]
     public async Task Scalars_carry_their_canonical_payloads()
     {
         Assert.Equal("Hello World", (await Protocol("string")).Text);
@@ -54,7 +54,7 @@ public sealed class DebugProtocolTests(RedisFixture redis)
         Assert.False((await Protocol("false")).Boolean);
     }
 
-    [RedisDebugFact]
+    [RedisFact]
     public async Task Verbatim_strings_keep_their_encoding_and_embedded_newlines()
     {
         RespValue value = await Protocol("verbatim");
@@ -63,7 +63,7 @@ public sealed class DebugProtocolTests(RedisFixture redis)
         Assert.Equal("This is a verbatim\nstring", value.Text);
     }
 
-    [RedisDebugFact]
+    [RedisFact]
     public async Task Aggregates_have_the_expected_shape()
     {
         RespValue array = await Protocol("array");
@@ -80,7 +80,7 @@ public sealed class DebugProtocolTests(RedisFixture redis)
         Assert.False(map.Items[5].Boolean);
     }
 
-    [RedisDebugFact]
+    [RedisFact]
     public async Task An_attribute_is_attached_to_the_reply_that_follows_it()
     {
         RespValue value = await Protocol("attrib");
@@ -95,7 +95,7 @@ public sealed class DebugProtocolTests(RedisFixture redis)
         Assert.Equal(90, popularity.Items[1].Integer);
     }
 
-    [RedisDebugFact]
+    [RedisFact]
     public async Task A_push_arriving_after_a_reply_is_routed_out_of_band_on_the_next_command()
     {
         // DEBUG PROTOCOL push sends the reply first and the push frame after it, so the push is
@@ -119,7 +119,7 @@ public sealed class DebugProtocolTests(RedisFixture redis)
         Assert.Equal(42, pushes.Result.Items[1].Integer);
     }
 
-    [RedisDebugTheory]
+    [RedisTheory]
     [InlineData("string", "\"Hello World\"\n")]
     [InlineData("integer", "(integer) 12345\n")]
     [InlineData("double", "(double) 3.141\n")]

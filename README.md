@@ -227,37 +227,30 @@ under `--no-raw`; `--json` and `--csv` do not apply, matching redis-cli.
 
 ```bash
 dotnet build
-dotnet test          # needs a Redis/Valkey server on 127.0.0.1:6379
+dotnet test          # needs Docker
 ```
 
-Integration tests run against a real server (`REDIC_TEST_HOST`, `REDIC_TEST_PORT`,
-`REDIC_TEST_DB`, default `127.0.0.1:6379` db 15). Each test class uses a unique `t:{guid}:` key
-prefix and deletes only its own keys — never `FLUSHALL`. When no server is reachable, the
-server-dependent tests skip with a message instead of failing.
+Integration tests run against a real server, started for them: [Testcontainers][] brings up a
+`redis:8.10.0` container once per test run and the suite talks to its mapped port. Nothing needs to
+be installed or configured locally beyond Docker, and no server of yours is ever touched. When
+Docker is unusable the server-dependent tests skip with the reason instead of failing.
 
-`--bigkeys` and `--memkeys` report on a *whole* database, so they cannot share one with the
-prefix-isolated tests. They use a scratch database (`REDIC_TEST_SCRATCH_DB`, default 14) which they
-flush before and after each test. If that database already holds data and was not named explicitly,
-those tests skip rather than deleting it.
+The container is started with `--enable-debug-command yes`, so `DebugProtocolTests` can round-trip
+every RESP3 type through the server's own canonical encoder — a stronger check than hand-written
+wire bytes. (`DEBUG` includes `SEGFAULT`, `PANIC` and `SLEEP`, so enabling it is only reasonable
+because the server is a throwaway; `local` would not work anyway, since a port-mapped client
+reaches the server from the Docker gateway address rather than 127.0.0.1.)
+
+Each test class uses a unique `t:{guid}:` key prefix in db 15 and deletes only its own keys — never
+`FLUSHALL`. `--bigkeys` and `--memkeys` report on a *whole* database, so they cannot share one with
+the prefix-isolated tests; they own db 14 and flush it before seeding.
 
 If `redis-cli` is on `PATH`, the parity suite additionally runs every reply shape through both
-binaries and diffs the exact stdout bytes and exit codes.
+binaries and diffs the exact stdout bytes and exit codes. It is the one thing the container cannot
+supply: the comparisons pipe stdin and assert raw output bytes, neither of which survives a
+`docker exec`.
 
-### Enabling `DEBUG PROTOCOL`
-
-`DebugProtocolTests` round-trips every RESP3 type through the server's own canonical encoder, which
-is a stronger check than hand-written wire bytes. `DEBUG` is a protected command, so it needs an
-immutable startup config — add this to `redis.conf` and restart:
-
-```
-enable-debug-command local
-```
-
-`local` permits `DEBUG` only from 127.0.0.1/::1/Unix sockets; don't use `yes` on a shared host,
-since `DEBUG` includes `SEGFAULT`, `PANIC` and `SLEEP`. Without it those tests skip with the
-instruction; every other test still runs, because the parser suite drives canned wire bytes through
-an in-memory pipe (`Redic.Tests/Infrastructure/RespTestHarness.cs`) and covers frames the server
-never emits either way.
+[Testcontainers]: https://dotnet.testcontainers.org/
 
 ## Differences from redis-cli
 
