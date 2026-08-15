@@ -59,6 +59,7 @@ internal sealed class RedicCommandLine
     private readonly Option<string> _tlsCiphers = new("--tls-ciphers") { Description = "Preferred ciphers for TLS 1.2 and below, separated by ':'." };
     private readonly Option<string> _tlsCipherSuites = new("--tls-ciphersuites") { Description = "Preferred cipher suites for TLS 1.3, separated by ':'." };
     private readonly Option<bool> _scan = new("--scan") { Description = "List all keys using the SCAN command." };
+    private readonly Option<bool> _stat = new("--stat") { Description = "Print rolling stats about the server: keys, memory, clients, requests." };
     private readonly Option<string> _pattern = new("--pattern") { Description = "Keys pattern for --scan (default: *)." };
     private readonly Option<string> _quotedPattern = new("--quoted-pattern") { Description = "Same as --pattern, but the string can be quoted to pass non-printable bytes." };
     private readonly Option<int> _count = new("--count") { Description = "COUNT option for --scan (default: 10)." };
@@ -131,6 +132,7 @@ internal sealed class RedicCommandLine
         Root.Options.Add(_tlsCiphers);
         Root.Options.Add(_tlsCipherSuites);
         Root.Options.Add(_scan);
+        Root.Options.Add(_stat);
         Root.Options.Add(_pattern);
         Root.Options.Add(_quotedPattern);
         Root.Options.Add(_count);
@@ -434,6 +436,13 @@ internal sealed class RedicCommandLine
     {
         error = "";
         options.Scan = result.GetValue(_scan);
+        options.Stat = result.GetValue(_stat);
+
+        if (options.Scan && options.Stat)
+        {
+            error = "--scan and --stat are separate modes; pass only one.";
+            return false;
+        }
 
         if (result.GetValue(_count) is var count and > 0)
         {
@@ -463,9 +472,10 @@ internal sealed class RedicCommandLine
             options.ScanPattern = tokens[0].Value;
         }
 
-        if (options.Scan && options.Command.Length > 0)
+        if (options.Command.Length > 0 && (options.Scan || options.Stat))
         {
-            error = $"--scan lists keys and takes no command, but '{options.Command[0]}' was given.";
+            string mode = options.Scan ? "--scan lists keys" : "--stat watches the server";
+            error = $"{mode} and takes no command, but '{options.Command[0]}' was given.";
             return false;
         }
 

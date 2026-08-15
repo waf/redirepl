@@ -8,14 +8,19 @@ See [DESIGN.md](DESIGN.md) for the full design and rationale.
 
 ## Status
 
-**Phases 1–2 complete** — protocol core, one-shot mode, and the interactive REPL.
+**Phases 1–4 complete** — protocol core, one-shot mode, the interactive REPL, codec pipelines, and
+the remaining modes and formats.
 
 | Phase | Scope | State |
 |---|---|---|
 | 1 | RESP3 protocol layer, streaming bodies, TTY/raw renderers, one-shot CLI | **done** |
 | 2 | Interactive REPL, `COMMAND DOCS` metadata + embedded fallback, completions | **done** |
 | 3 | Codec pipelines (`--decode`/`--encode`, `\| chain`, `> file`, `:decode`) | **done** |
-| 4 | SUBSCRIBE/MONITOR modes, `--json`/`--csv`, `--scan`, stdin batch mode, TLS | in progress |
+| 4 | SUBSCRIBE/MONITOR, `--json`/`--csv`, `--scan`, `--stat`, batch mode, TLS | **done** |
+
+Still on the backlog: `--latency` and its variants, `--bigkeys`/`--memkeys`, and `-c` cluster
+redirect following. `--pipe`, `--rdb`, `--replica` and the Lua debugger are out of scope — use
+`redis-cli` for those.
 
 ### Codecs
 
@@ -125,6 +130,22 @@ turns validation off entirely. Certificate paths are checked before the connecti
 macOS: .NET's `CipherSuitesPolicy` is not supported on Windows, where redic warns and continues
 rather than failing a command line that works elsewhere.
 
+### Watching a server
+
+```bash
+redic --stat            # a line per second
+redic --stat -i 0.2
+```
+
+```
+------- data ------ --------------------- load -------------------- - child -
+keys       mem      clients blocked requests            connections
+31         1.66M    1       0       22600 (+0)          4429
+```
+
+redis-cli's layout, down to the column widths, so the output stays greppable by anything that
+already parses it.
+
 ### Listing keys
 
 ```bash
@@ -141,7 +162,7 @@ under `--no-raw`; `--json` and `--csv` do not apply, matching redis-cli.
 `-h` `-p` `-s` `-n` `-a` `--user` `--pass` `--askpass` `--no-auth-warning` `-u` `--name`
 `-x` `-X` `-r` `-i` `--raw` `--no-raw` `--json` `--quoted-json` `--csv` `-d` `-D` `-e` `-t`
 `--show-pushes` `-o` `--decode` `--encode` `--scan` `--pattern` `--quoted-pattern` `--count`
-`--tls` `--sni` `--cacert` `--cacertdir` `--insecure` `--cert` `--key` `--tls-ciphers`
+`--stat` `--tls` `--sni` `--cacert` `--cacertdir` `--insecure` `--cert` `--key` `--tls-ciphers`
 `--tls-ciphersuites` `-3` `--help` `--version`
 
 `REDIC_AUTH` and `REDISCLI_AUTH` are honoured for the password.

@@ -98,6 +98,9 @@ public sealed class RedicOptions
     /// <summary><c>--scan</c>: list keys with a <c>SCAN</c> loop instead of running a command.</summary>
     public bool Scan { get; set; }
 
+    /// <summary><c>--stat</c>: print a line of server statistics every <c>-i</c> seconds.</summary>
+    public bool Stat { get; set; }
+
     /// <summary>
     /// <c>--pattern</c>/<c>--quoted-pattern</c>: the <c>MATCH</c> pattern, as bytes so a
     /// non-UTF-8 glob still works. Null means no <c>MATCH</c> clause at all.

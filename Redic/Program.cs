@@ -58,6 +58,11 @@ internal static class Program
                 return await ScanRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
             }
 
+            if (options.Stat)
+            {
+                return await StatRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+            }
+
             if (options.Command.Length > 0)
             {
                 return await OneShotRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
