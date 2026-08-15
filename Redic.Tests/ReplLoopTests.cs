@@ -53,7 +53,7 @@ public sealed class ReplLoopTests
     [RedisFact]
     public async Task Typing_a_command_and_pressing_enter_runs_it()
     {
-        var console = new FakeConsole().TypeLine("PING").PressCtrlD();
+        var console = new FakeConsole().SubmitLine("PING").PressCtrlD();
 
         (string rendered, int exitCode) = await RunAsync(console);
 
@@ -66,14 +66,41 @@ public sealed class ReplLoopTests
     {
         string key = $"t:{Guid.NewGuid():N}";
         var console = new FakeConsole()
-            .TypeLine($"SET {key} hello")
-            .TypeLine($"GET {key}")
-            .TypeLine($"DEL {key}")
+            .SubmitLine($"SET {key} hello")
+            .SubmitLine($"GET {key}")
+            .SubmitLine($"DEL {key}")
             .PressCtrlD();
 
         (string rendered, _) = await RunAsync(console);
 
         Assert.Equal("OK\n\"hello\"\n(integer) 1\n", rendered);
+    }
+
+    [RedisFact]
+    public async Task Enter_commits_the_selected_completion_then_submits()
+    {
+        // Typing a prefix leaves the completion list open. The first Enter commits "PING", the
+        // second runs it — if Enter did not commit, "PIN" would be submitted as an unknown command.
+        var console = new FakeConsole().Type("PIN").PressEnter().PressEnter().PressCtrlD();
+
+        (string rendered, _) = await RunAsync(console);
+
+        Assert.Equal("PONG\n", rendered);
+    }
+
+    [RedisFact]
+    public async Task Enter_submits_directly_when_no_completion_list_is_open()
+    {
+        // GET takes no keyword arguments, so the list is closed at the end of the line and a
+        // single Enter runs the command.
+        var console = new FakeConsole()
+            .Type($"GET t:{Guid.NewGuid():N}")
+            .PressEnter()
+            .PressCtrlD();
+
+        (string rendered, _) = await RunAsync(console);
+
+        Assert.Equal("(nil)\n", rendered);
     }
 
     [RedisFact]
@@ -88,7 +115,7 @@ public sealed class ReplLoopTests
     public async Task Quit_exits_the_loop()
     {
         // No Ctrl+D queued: if QUIT did not end the loop, ReadKey would throw.
-        (_, int exitCode) = await RunAsync(new FakeConsole().TypeLine("QUIT"));
+        (_, int exitCode) = await RunAsync(new FakeConsole().SubmitLine("QUIT"));
 
         Assert.Equal(ExitCodes.Ok, exitCode);
     }
@@ -96,7 +123,7 @@ public sealed class ReplLoopTests
     [RedisFact]
     public async Task A_repeat_prefix_works_through_the_prompt()
     {
-        var console = new FakeConsole().TypeLine("3 PING").PressCtrlD();
+        var console = new FakeConsole().SubmitLine("3 PING").PressCtrlD();
 
         (string rendered, _) = await RunAsync(console);
 
@@ -106,7 +133,7 @@ public sealed class ReplLoopTests
     [RedisFact]
     public async Task Client_side_help_runs_without_touching_the_server()
     {
-        var console = new FakeConsole().TypeLine("HELP GET").PressCtrlD();
+        var console = new FakeConsole().SubmitLine("HELP GET").PressCtrlD();
 
         (string rendered, _) = await RunAsync(console);
 
@@ -121,9 +148,9 @@ public sealed class ReplLoopTests
         string key = $"t:{Guid.NewGuid():N}";
         var console = new FakeConsole()
             .Type($"SET {key} \"a")
-            .Press(new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false))
-            .TypeLine("b\"")
-            .TypeLine($"DEL {key}")
+            .PressEnter()
+            .SubmitLine("b\"")
+            .SubmitLine($"DEL {key}")
             .PressCtrlD();
 
         (string rendered, _) = await RunAsync(console);

@@ -18,7 +18,11 @@ namespace Redic.Repl;
 /// </remarks>
 public class RedicPromptCallbacks : PromptCallbacks
 {
-    /// <summary>The newline key press returned when Enter should not submit.</summary>
+    /// <summary>
+    /// The key press substituted for Enter when the line must not be submitted yet. Must match
+    /// PrettyPrompt's newline binding, which <c>NewLineKey_matches_PrettyPrompts_newline_binding</c>
+    /// asserts.
+    /// </summary>
     internal static readonly ConsoleKeyInfo NewLineKey = new('\r', ConsoleKey.Enter, shift: true, alt: false, control: false);
 
     private static readonly ConsoleFormat CommandKnown = new(AnsiColor.Green);

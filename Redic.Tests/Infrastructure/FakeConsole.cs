@@ -36,12 +36,23 @@ public sealed class FakeConsole : IConsole
     /// <summary>Everything PrettyPrompt rendered, ANSI escapes included.</summary>
     public string Output => _output.ToString();
 
-    /// <summary>Queues a line of text followed by Enter.</summary>
-    public FakeConsole TypeLine(string text)
+    /// <summary>
+    /// Queues a line of text and the key presses needed to run it, whether or not the completion
+    /// list is open.
+    /// </summary>
+    /// <remarks>
+    /// Enter commits the selected completion when the list is open, so a command typed in full
+    /// needs a second Enter to submit. Two presses is deterministic either way: if the list was
+    /// closed, the first Enter submits and the second submits a blank line, which is a no-op.
+    /// </remarks>
+    public FakeConsole SubmitLine(string text)
     {
         Type(text);
-        return Press(new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false));
+        return PressEnter().PressEnter();
     }
+
+    public FakeConsole PressEnter() =>
+        Press(new ConsoleKeyInfo('\r', ConsoleKey.Enter, false, false, false));
 
     public FakeConsole Type(string text)
     {

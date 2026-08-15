@@ -29,8 +29,11 @@ Run `redic` with no command to get an interactive prompt:
   Toggle with `:set hints off`.
 - **Highlighting**: known commands green, unknown red, quoted strings yellow, numbers cyan,
   recognised keywords magenta.
-- **Multi-line editing**: Enter submits, but an unbalanced quote inserts a newline instead, so a
-  long value can span lines. Shift+Enter always inserts a newline.
+- **Keys**: Enter commits the highlighted completion when the list is open (Tab does too), and
+  submits the line otherwise — so a command typed out in full takes a second Enter. Ctrl+Space
+  opens the list on demand.
+- **Multi-line editing**: an unbalanced quote makes Enter insert a newline instead of submitting,
+  so a long value can span lines. Shift+Enter always inserts a newline.
 - **Client-side commands**: `HELP <command>`, `HELP @<group>`, `CONNECT`, `CLEAR`, `QUIT`/`EXIT`,
   and a `5 INCR x` repeat prefix.
 - **F1** opens the current command's documentation (redis.io, or valkey.io when connected to Valkey).
@@ -105,10 +108,6 @@ corrupt a payload.
 
 **`-o <file>`** is a redic extension: stream the reply payload to a file, binary-safe regardless of
 tty. It implies `--raw -D ""`, so the file holds exactly the value bytes.
-
-**Enter always submits.** PrettyPrompt binds Enter to *commit completion* as well as *submit*, so
-an open completion list would swallow the first Enter and a typed-out command would need two
-presses. redic binds completion commit to Tab only.
 
 **Auth failures are fatal.** `AUTH` is folded into the `HELLO 3` handshake, so bad credentials fail
 the connection. redis-cli sends `AUTH` separately, prints `AUTH failed: …` and carries on with an

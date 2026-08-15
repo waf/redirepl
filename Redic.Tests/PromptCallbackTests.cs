@@ -209,6 +209,17 @@ public sealed class PromptCallbackTests(RedisFixture redis) : IAsyncLifetime
         Assert.Equal(0, (int)balanced.ConsoleKeyInfo.Modifiers);
     }
 
+    [Fact]
+    public void NewLineKey_matches_PrettyPrompts_newline_binding()
+    {
+        // TransformKeyPressAsync swaps Enter for this key press to insert a newline instead of
+        // submitting, which only works while it matches the binding PrettyPrompt actually uses.
+        Assert.True(new PrettyPrompt.KeyBindings().NewLine.Matches(RedicPromptCallbacks.NewLineKey));
+
+        // And it must not be a submit key, or an unbalanced quote would still submit.
+        Assert.False(new PrettyPrompt.KeyBindings().SubmitPrompt.Matches(RedicPromptCallbacks.NewLineKey));
+    }
+
     [RedisFact]
     public void The_documentation_pane_summarises_a_command()
     {

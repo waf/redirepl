@@ -54,23 +54,6 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
 
     public bool IsConnected => _connection is not null;
 
-    /// <summary>
-    /// Enter always submits; Tab commits a completion.
-    /// </summary>
-    /// <remarks>
-    /// PrettyPrompt binds Enter to both by default, so an open completion list swallows the first
-    /// Enter and a command needs two presses to run. That is wrong for a Redis prompt, where the
-    /// completion list is advisory and typing a full command name is normal.
-    /// </remarks>
-    internal static KeyBindings KeyBindings { get; } = new(
-        commitCompletion: new[] { new KeyPressPattern(ConsoleKey.Tab) },
-        newLine: new[]
-        {
-            new KeyPressPattern(ConsoleModifiers.Shift, ConsoleKey.Enter),
-            new KeyPressPattern(ConsoleModifiers.Alt, ConsoleKey.Enter),
-        },
-        submitPrompt: new[] { new KeyPressPattern(ConsoleKey.Enter) });
-
     public static string HistoryFilePath =>
         Environment.GetEnvironmentVariable("REDIC_HISTFILE") ??
         Path.Combine(
@@ -89,7 +72,10 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
     {
         await TryConnectAsync(announce: true, cancellationToken).ConfigureAwait(false);
 
-        var configuration = new PromptConfiguration(keyBindings: KeyBindings, prompt: BuildPrompt());
+        // PrettyPrompt's default key bindings: Enter commits the selected completion when the
+        // completion list is open, and submits otherwise; Shift+Enter and Alt+Enter insert a
+        // newline. TransformKeyPressAsync relies on that newline binding.
+        var configuration = new PromptConfiguration(prompt: BuildPrompt());
         await using var prompt = new Prompt(
             historyFilePath ?? (console is null ? HistoryFilePath : null),
             new RedicPromptCallbacks(this),
