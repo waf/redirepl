@@ -53,14 +53,16 @@ internal static class Program
 
         try
         {
-            if (options.Scan)
+            switch (options.Mode)
             {
-                return await ScanRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
-            }
-
-            if (options.Stat)
-            {
-                return await StatRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+                case RedicMode.Scan:
+                    return await ScanRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+                case RedicMode.Stat:
+                    return await StatRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+                case RedicMode.Latency:
+                    return await LatencyRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
+                case RedicMode.LatencyDist:
+                    return await LatencyDistRunner.RunAsync(options, interrupt.Token).ConfigureAwait(false);
             }
 
             if (options.Command.Length > 0)

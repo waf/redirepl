@@ -1,5 +1,6 @@
 using System.CommandLine;
 using System.CommandLine.Help;
+using System.Globalization;
 using System.Text;
 using Redic.Codecs;
 using Redic.Rendering;
@@ -60,6 +61,11 @@ internal sealed class RedicCommandLine
     private readonly Option<string> _tlsCipherSuites = new("--tls-ciphersuites") { Description = "Preferred cipher suites for TLS 1.3, separated by ':'." };
     private readonly Option<bool> _scan = new("--scan") { Description = "List all keys using the SCAN command." };
     private readonly Option<bool> _stat = new("--stat") { Description = "Print rolling stats about the server: keys, memory, clients, requests." };
+    private readonly Option<bool> _latency = new("--latency") { Description = "Sample round-trip latency continuously; prints once and exits when output is redirected." };
+    private readonly Option<bool> _latencyHistory = new("--latency-history") { Description = "As --latency, but print one summary line per interval instead of updating in place." };
+    private readonly Option<bool> _latencyDist = new("--latency-dist") { Description = "Show a coloured latency distribution chart." };
+    private readonly Option<bool> _mono = new("--mono") { Description = "Use a greyscale palette for --latency-dist." };
+    private readonly Option<string> _latencyPercentiles = new("--latency-percentiles") { Description = "Comma-separated percentiles to report (default 50,99,99.9)." };
     private readonly Option<string> _pattern = new("--pattern") { Description = "Keys pattern for --scan (default: *)." };
     private readonly Option<string> _quotedPattern = new("--quoted-pattern") { Description = "Same as --pattern, but the string can be quoted to pass non-printable bytes." };
     private readonly Option<int> _count = new("--count") { Description = "COUNT option for --scan (default: 10)." };
@@ -133,6 +139,11 @@ internal sealed class RedicCommandLine
         Root.Options.Add(_tlsCipherSuites);
         Root.Options.Add(_scan);
         Root.Options.Add(_stat);
+        Root.Options.Add(_latency);
+        Root.Options.Add(_latencyHistory);
+        Root.Options.Add(_latencyDist);
+        Root.Options.Add(_mono);
+        Root.Options.Add(_latencyPercentiles);
         Root.Options.Add(_pattern);
         Root.Options.Add(_quotedPattern);
         Root.Options.Add(_count);
@@ -303,7 +314,7 @@ internal sealed class RedicCommandLine
             options.ShowPushes = show;
         }
 
-        if (!TryBindScan(result, options, out error))
+        if (!TryBindModes(result, options, out error))
         {
             return false;
         }
@@ -432,15 +443,58 @@ internal sealed class RedicCommandLine
         return true;
     }
 
-    private bool TryBindScan(ParseResult result, RedicOptions options, out string error)
+    /// <summary>
+    /// Selects the special mode, if any, and binds its options.
+    /// </summary>
+    /// <remarks>
+    /// The modes replace running a command rather than modifying one, so they are mutually
+    /// exclusive and none of them accepts a command. Both are reported instead of being silently
+    /// resolved, which is where redis-cli's precedence rules are impossible to remember.
+    /// </remarks>
+    private bool TryBindModes(ParseResult result, RedicOptions options, out string error)
     {
         error = "";
-        options.Scan = result.GetValue(_scan);
-        options.Stat = result.GetValue(_stat);
 
-        if (options.Scan && options.Stat)
+        var selected = new List<(string Flag, RedicMode Mode, string Describes)>();
+        if (result.GetValue(_scan))
         {
-            error = "--scan and --stat are separate modes; pass only one.";
+            selected.Add(("--scan", RedicMode.Scan, "lists keys"));
+        }
+
+        if (result.GetValue(_stat))
+        {
+            selected.Add(("--stat", RedicMode.Stat, "watches the server"));
+        }
+
+        if (result.GetValue(_latencyDist))
+        {
+            selected.Add(("--latency-dist", RedicMode.LatencyDist, "charts latency"));
+        }
+
+        // --latency-history implies --latency, as in redis-cli, so they are one selection.
+        options.LatencyHistory = result.GetValue(_latencyHistory);
+        if (result.GetValue(_latency) || options.LatencyHistory)
+        {
+            selected.Add((options.LatencyHistory ? "--latency-history" : "--latency",
+                RedicMode.Latency, "samples latency"));
+        }
+
+        if (selected.Count > 1)
+        {
+            error = $"{string.Join(" and ", selected.Select(s => $"'{s.Flag}'"))} are separate modes; " +
+                    "pass only one.";
+            return false;
+        }
+
+        if (selected.Count == 1)
+        {
+            options.Mode = selected[0].Mode;
+        }
+
+        options.Mono = result.GetValue(_mono);
+
+        if (!TryBindPercentiles(result, options, out error))
+        {
             return false;
         }
 
@@ -472,13 +526,45 @@ internal sealed class RedicCommandLine
             options.ScanPattern = tokens[0].Value;
         }
 
-        if (options.Command.Length > 0 && (options.Scan || options.Stat))
+        if (options.Command.Length > 0 && selected.Count == 1)
         {
-            string mode = options.Scan ? "--scan lists keys" : "--stat watches the server";
-            error = $"{mode} and takes no command, but '{options.Command[0]}' was given.";
+            error = $"{selected[0].Flag} {selected[0].Describes} and takes no command, " +
+                    $"but '{options.Command[0]}' was given.";
             return false;
         }
 
+        return true;
+    }
+
+    /// <summary>Parses <c>--latency-percentiles</c>, keeping each label as the user typed it.</summary>
+    private bool TryBindPercentiles(ParseResult result, RedicOptions options, out string error)
+    {
+        error = "";
+
+        if (result.GetValue(_latencyPercentiles) is not { } list)
+        {
+            return true;
+        }
+
+        string[] labels = [.. list.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
+        if (labels.Length == 0)
+        {
+            error = "Invalid --latency-percentiles list.";
+            return false;
+        }
+
+        foreach (string label in labels)
+        {
+            if (!double.TryParse(label, CultureInfo.InvariantCulture, out double percentile) ||
+                percentile is < 0 or > 100)
+            {
+                error = $"Invalid percentile '{label}' in --latency-percentiles " +
+                        "(must be a number between 0 and 100).";
+                return false;
+            }
+        }
+
+        options.LatencyPercentiles = labels;
         return true;
     }
 

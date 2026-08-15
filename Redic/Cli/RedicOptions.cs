@@ -4,6 +4,27 @@ using Redic.Rendering;
 
 namespace Redic.Cli;
 
+/// <summary>
+/// The special modes that replace running a command (DESIGN.md §6). Mutually exclusive.
+/// </summary>
+public enum RedicMode
+{
+    /// <summary>Run the command given on the line, or start the REPL / read a script.</summary>
+    Command,
+
+    /// <summary><c>--scan</c></summary>
+    Scan,
+
+    /// <summary><c>--stat</c></summary>
+    Stat,
+
+    /// <summary><c>--latency</c>, or <c>--latency-history</c> which implies it.</summary>
+    Latency,
+
+    /// <summary><c>--latency-dist</c></summary>
+    LatencyDist,
+}
+
 /// <summary>The resolved command line (DESIGN.md §6).</summary>
 public sealed class RedicOptions
 {
@@ -95,11 +116,23 @@ public sealed class RedicOptions
 
     public string[] Command { get; set; } = [];
 
-    /// <summary><c>--scan</c>: list keys with a <c>SCAN</c> loop instead of running a command.</summary>
-    public bool Scan { get; set; }
+    /// <summary>
+    /// The special mode selected on the command line, if any. These are mutually exclusive and
+    /// none of them takes a command, so one field beats a bool per flag.
+    /// </summary>
+    public RedicMode Mode { get; set; }
 
-    /// <summary><c>--stat</c>: print a line of server statistics every <c>-i</c> seconds.</summary>
-    public bool Stat { get; set; }
+    /// <summary><c>--latency-history</c>: keep sampling, printing one line per window.</summary>
+    public bool LatencyHistory { get; set; }
+
+    /// <summary><c>--mono</c>: the greyscale palette for <c>--latency-dist</c>.</summary>
+    public bool Mono { get; set; }
+
+    /// <summary>
+    /// <c>--latency-percentiles</c>, kept as the text the user typed so the labels read back the
+    /// same way (<c>p99.9</c>, not <c>p99.90</c>).
+    /// </summary>
+    public IReadOnlyList<string> LatencyPercentiles { get; set; } = ["50", "99", "99.9"];
 
     /// <summary>
     /// <c>--pattern</c>/<c>--quoted-pattern</c>: the <c>MATCH</c> pattern, as bytes so a

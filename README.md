@@ -130,6 +130,25 @@ turns validation off entirely. Certificate paths are checked before the connecti
 macOS: .NET's `CipherSuitesPolicy` is not supported on Windows, where redic warns and continues
 rather than failing a command line that works elsewhere.
 
+### Measuring latency
+
+```bash
+redic --latency                              # updates one line in place on a terminal
+redic --latency --csv -i 0.5                 # samples for 0.5 s, prints one line, exits
+redic --latency-history -i 5                 # one summary line per 5-second window
+redic --latency-percentiles 50,99,99.99
+redic --latency-dist                         # coloured distribution chart (--mono for greyscale)
+```
+
+Latency is the round-trip time of `PING`, sampled every 10 ms and reported in milliseconds to
+three decimals. The surprising-but-faithful bit is that plain `--latency` with a **redirected**
+stdout samples for one interval, prints a single line and exits, so it is usable in a script rather
+than something you have to kill; `--latency-history` keeps going either way.
+
+Percentiles come from a fixed two-tier histogram (1 µs buckets to 100 ms, 1 ms beyond), so memory
+is constant however long it runs. Labels read back exactly as typed — `--latency-percentiles 99.90`
+reports `p99.90`, not `p99.9`.
+
 ### Watching a server
 
 ```bash
@@ -162,7 +181,8 @@ under `--no-raw`; `--json` and `--csv` do not apply, matching redis-cli.
 `-h` `-p` `-s` `-n` `-a` `--user` `--pass` `--askpass` `--no-auth-warning` `-u` `--name`
 `-x` `-X` `-r` `-i` `--raw` `--no-raw` `--json` `--quoted-json` `--csv` `-d` `-D` `-e` `-t`
 `--show-pushes` `-o` `--decode` `--encode` `--scan` `--pattern` `--quoted-pattern` `--count`
-`--stat` `--tls` `--sni` `--cacert` `--cacertdir` `--insecure` `--cert` `--key` `--tls-ciphers`
+`--stat` `--latency` `--latency-history` `--latency-dist` `--latency-percentiles` `--mono`
+`--tls` `--sni` `--cacert` `--cacertdir` `--insecure` `--cert` `--key` `--tls-ciphers`
 `--tls-ciphersuites` `-3` `--help` `--version`
 
 `REDIC_AUTH` and `REDISCLI_AUTH` are honoured for the password.

@@ -210,7 +210,7 @@ public sealed class CommandLineGrammarTests
     public void Scan_flags_bind_with_redis_cli_defaults()
     {
         RedicOptions defaults = Bind("--scan");
-        Assert.True(defaults.Scan);
+        Assert.Equal(RedicMode.Scan, defaults.Mode);
         Assert.Null(defaults.ScanPattern);
         Assert.Equal(10, defaults.ScanCount);
 
