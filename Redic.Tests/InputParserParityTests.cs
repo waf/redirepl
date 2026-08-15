@@ -15,7 +15,7 @@ namespace Redic.Tests;
 [Collection(RedisCollection.Name)]
 public sealed class InputParserParityTests
 {
-    [RedisTheory]
+    [RedisCliTheory]
     [InlineData("plain", "hello")]
     [InlineData("double quoted", "\"hello world\"")]
     [InlineData("single quoted", "'hello world'")]
@@ -35,11 +35,6 @@ public sealed class InputParserParityTests
     [InlineData("utf8 literal", "héllo")]
     public async Task Tokenizer_matches_redis_cli(string label, string argument)
     {
-        if (RedisCli.Path is null)
-        {
-            return; // redis-cli is not installed; nothing to compare against.
-        }
-
         string line = $"ECHO {argument}";
 
         RedicResult theirs = await RedisCli.RunAsync(
@@ -60,17 +55,12 @@ public sealed class InputParserParityTests
         Assert.Equal(Convert.ToHexString(expected), Convert.ToHexString(parsed.Arguments[1].Value));
     }
 
-    [RedisTheory]
+    [RedisCliTheory]
     [InlineData("unterminated double quote", "ECHO \"oops")]
     [InlineData("unterminated single quote", "ECHO 'oops")]
     [InlineData("text after closing quote", "ECHO \"ab\"c")]
     public async Task Malformed_lines_are_rejected_by_both(string label, string line)
     {
-        if (RedisCli.Path is null)
-        {
-            return;
-        }
-
         RedicResult theirs = await RedisCli.RunAsync(
             ["-3", "-h", RedisAvailability.Host, "-p", RedisAvailability.Port.ToString()],
             line + "\n");

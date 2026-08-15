@@ -97,10 +97,38 @@ public sealed class RedisTheoryAttribute : TheoryAttribute
     public RedisTheoryAttribute() => Skip = RedisAvailability.SkipReason;
 }
 
+/// <summary>
+/// A <see cref="FactAttribute"/> that also requires <c>redis-cli</c> on PATH, so a machine without
+/// it reports a skip rather than a green test that compared nothing.
+/// </summary>
+public sealed class RedisCliFactAttribute : FactAttribute
+{
+    public RedisCliFactAttribute() => Skip = RedisAvailability.SkipReason ?? RedisCli.SkipReason;
+}
+
+/// <summary>A <see cref="TheoryAttribute"/> that also requires <c>redis-cli</c> on PATH.</summary>
+public sealed class RedisCliTheoryAttribute : TheoryAttribute
+{
+    public RedisCliTheoryAttribute() => Skip = RedisAvailability.SkipReason ?? RedisCli.SkipReason;
+}
+
 /// <summary>A <see cref="FactAttribute"/> that also requires <c>DEBUG PROTOCOL</c> to be enabled.</summary>
 public sealed class RedisDebugFactAttribute : FactAttribute
 {
     public RedisDebugFactAttribute() => Skip = RedisAvailability.DebugSkipReason;
+}
+
+/// <summary>
+/// Marks an opt-in maintenance task rather than a test. It skips unless
+/// <c>REDIC_REGENERATE_COMMANDS=1</c>, so a normal run never reports it as a passing test that
+/// did nothing.
+/// </summary>
+public sealed class RegenerationFactAttribute : FactAttribute
+{
+    public RegenerationFactAttribute() =>
+        Skip = Environment.GetEnvironmentVariable("REDIC_REGENERATE_COMMANDS") == "1"
+            ? RedisAvailability.SkipReason
+            : "Set REDIC_REGENERATE_COMMANDS=1 to regenerate the embedded command snapshot.";
 }
 
 /// <summary>A <see cref="TheoryAttribute"/> that also requires <c>DEBUG PROTOCOL</c> to be enabled.</summary>

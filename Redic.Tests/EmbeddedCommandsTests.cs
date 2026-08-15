@@ -14,16 +14,12 @@ public sealed class EmbeddedCommandsTests(RedisFixture redis)
     /// run it deliberately after a server upgrade, then commit the result.
     /// </summary>
     /// <remarks>
-    /// Enable by setting <c>REDIC_REGENERATE_COMMANDS=1</c>.
+    /// Enable by setting <c>REDIC_REGENERATE_COMMANDS=1</c>; otherwise it reports as skipped
+    /// rather than as a passing test that did nothing.
     /// </remarks>
-    [RedisFact]
+    [RegenerationFact]
     public async Task RegenerateEmbeddedCommands()
     {
-        if (Environment.GetEnvironmentVariable("REDIC_REGENERATE_COMMANDS") != "1")
-        {
-            return;
-        }
-
         IReadOnlyList<CommandInfo>? commands = await CommandDocs.LoadAsync(redis.Connection, CancellationToken.None);
         Assert.NotNull(commands);
 
