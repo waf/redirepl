@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-redic is a Redis/Valkey command-line client for .NET 10.
+redirepl is a Redis/Valkey command-line client for .NET 10.
 
 **DESIGN.md is the specification.** Read the relevant section before changing behaviour — it
 records not just what the code does but why, including every deliberate deviation from redis-cli
@@ -10,21 +10,21 @@ working in the repo.
 ## Build and test
 
 ```bash
-dotnet build Redic.slnx
-dotnet test Redic.slnx                                          # ~55s, needs Docker
-dotnet test Redic.slnx --filter "FullyQualifiedName~ParityTests"
+dotnet build Redirepl.slnx
+dotnet test Redirepl.slnx                                          # ~55s, needs Docker
+dotnet test Redirepl.slnx --filter "FullyQualifiedName~ParityTests"
 ```
 
 `-v q` keeps the output to pass/fail counts, which is what you want most of the time. It does *not*
 print assertion messages — for those, re-run the single test at `-v n`:
 
 ```bash
-dotnet test Redic.slnx --filter "FullyQualifiedName~My_failing_test" -v n
+dotnet test Redirepl.slnx --filter "FullyQualifiedName~My_failing_test" -v n
 ```
 
-The built binary lands at `Redic/bin/Debug/net10.0/redic.exe`, which is what to reach for when
-smoke-testing by hand or diffing against `redis-cli`. Note that `Redic.Tests` gets its own copy
-next to the test assembly; `RedicProcess` uses that one, so a test run always exercises a freshly
+The built binary lands at `Redirepl/bin/Debug/net10.0/redirepl.exe`, which is what to reach for when
+smoke-testing by hand or diffing against `redis-cli`. Note that `Redirepl.Tests` gets its own copy
+next to the test assembly; `RedireplProcess` uses that one, so a test run always exercises a freshly
 built binary.
 
 The test project has `InternalsVisibleTo`, so `internal` types are directly testable — prefer that
@@ -37,7 +37,7 @@ toolchain — the MSVC linker on Windows, `clang` and `zlib1g-dev` on Linux. The
 the host, so pass `-r` only to cross-target; output is per-platform either way.
 
 ```bash
-dotnet publish Redic/Redic.csproj -c Release
+dotnet publish Redirepl/Redirepl.csproj -c Release
 ```
 
 `dotnet build` and `dotnet test` are unaffected; they still produce and exercise the ordinary
@@ -47,7 +47,7 @@ throwing on a user's machine. Use `-p:TrimmerSingleWarn=false` when publishing t
 warnings from dependencies instead of one line per assembly.
 
 To exercise the suite against the native binary, publish it and copy it over the test project's
-copy — `RedicProcess` will pick it up. Two things it will *not* cover: the REPL tests drive
+copy — `RedireplProcess` will pick it up. Two things it will *not* cover: the REPL tests drive
 `ReplSession` in-process through `FakeConsole`, so PrettyPrompt and the `EmbeddedCommands` snapshot
 stay on the JIT, and the never-terminating modes aren't tested at all.
 
@@ -81,7 +81,7 @@ whole database and so cannot share one.
 Skips are deliberate and load-bearing: a test that silently returns early would report green while
 comparing nothing. Use the existing attributes (`RedisFact`, `RedisTheory`, `RedisCliFact`, …)
 rather than an early `return`. **A run that reports more than 1 skip means something is
-misconfigured** — the one expected skip is the opt-in `REDIC_REGENERATE_COMMANDS=1` snapshot
+misconfigured** — the one expected skip is the opt-in `REDIREPL_REGENERATE_COMMANDS=1` snapshot
 regeneration.
 
 Tests are serialized (`DisableTestParallelization`), because they share one server and some measure
@@ -95,8 +95,8 @@ DESIGN.md §3 has the namespace layout. In practice:
 |---|---|
 | wire parsing | `Protocol/RespReader.cs` — one resumable state machine, `ParseSync` is the core |
 | what a reply looks like | the `IRespVisitor` implementations in `Rendering/` |
-| a command-line flag | `Cli/RedicCommandLine.cs` (bind) + `Cli/RedicOptions.cs` (carry) |
-| a whole new mode | `Modes/` + a `RedicMode` enum value + the switch in `Program.cs` |
+| a command-line flag | `Cli/RedireplCommandLine.cs` (bind) + `Cli/RedireplOptions.cs` (carry) |
+| a whole new mode | `Modes/` + a `RedireplMode` enum value + the switch in `Program.cs` |
 | the prompt, or anything interactive | `Repl/ReplSession.cs` |
 | how a value is decoded | `Codecs/` |
 
@@ -116,7 +116,7 @@ redis-cli's own `--quoted-json` escaping were all different from what looked obv
 techniques, in order of preference:
 
 1. **Run both and diff.** For anything that terminates. `ParityTests` does this automatically;
-   ad hoc, `diff <(redic …) <(redis-cli -3 …)` (redis-cli defaults to RESP2, so pass `-3`).
+   ad hoc, `diff <(redirepl …) <(redis-cli -3 …)` (redis-cli defaults to RESP2, so pass `-3`).
 2. **Capture it once** and pin the bytes in a test, for output that is stable but awkward to
    generate — `--bigkeys` was done this way.
 3. **Read the format strings out of the binary**, for modes that never terminate. Their output
@@ -138,7 +138,7 @@ techniques, in order of preference:
    straight off. Numeric constants can be recovered the same way by searching for their packed
    `int32` bytes — that is how the `--latency-dist` palettes were found.
 
-When redic deviates, it is because redis-cli is wrong or unstable, and the deviation goes in
+When redirepl deviates, it is because redis-cli is wrong or unstable, and the deviation goes in
 DESIGN.md and README.md with the evidence. Don't add an undocumented one.
 
 ## Gotchas that have already cost time

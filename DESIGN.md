@@ -1,12 +1,12 @@
-# Redic — Design Document
+# Redirepl — Design Document
 
 A high-performance Redis/Valkey command-line client for .NET, in the spirit of `redis-cli`, with
 modern interactive UX (PrettyPrompt), first-class RESP3 support, and built-in decoding of
 JSON / gzip / zstd / etc. values.
 
 Status: **Phases 1–5 complete** (see §13) — every redis-cli mode in scope. Target: `net10.0`,
-single project `Redic` (split into projects later only if a reusable protocol library falls out of
-it). Sections revised against the as-built code are marked inline.
+single project `Redirepl` (split into projects later only if a reusable protocol library falls out
+of it). Sections revised against the as-built code are marked inline.
 
 Verified environment: **Redis 8.10.0**, standalone, RESP3-capable (`HELLO 3` handshake verified),
 with the bundled modules (`search`, `vectorset`, `timeseries`, `bf`, `ReJSON`) loaded. Integration
@@ -40,7 +40,7 @@ tests run against a `redis:8.10.0` container they start themselves (§12).
 - `--rdb`, `--replica`, `--pipe` mass-insert, `--lru-test`, `--intrinsic-latency`, Lua debugger
   (`--ldb`). These are niche modes; add on demand.
 - Supporting old Redis (< 7.0) beyond "best effort via RESP2 fallback + embedded command table".
-- Windows-only or GUI features. Redic is cross-platform console.
+- Windows-only or GUI features. Redirepl is cross-platform console.
 
 ---
 
@@ -74,7 +74,7 @@ swapped in if its API ever stabilizes.
 ### D2. RESP3 only. No RESP2 support.
 
 Connect, send `HELLO 3` (with AUTH/SETNAME folded in). If the server replies `-NOPROTO` or
-`ERR unknown command 'HELLO'`, **fail with a clear error**: `redic requires RESP3 (Redis 6.0+ /
+`ERR unknown command 'HELLO'`, **fail with a clear error**: `redirepl requires RESP3 (Redis 6.0+ /
 Valkey); server said: <reply>`. There is no fallback, and no `-2`/`-3` flags.
 
 Why: RESP3's *parser* is a superset of RESP2 (`+ - : $ *` all still exist), so dropping RESP2
@@ -130,11 +130,11 @@ built-in `[suggest]` directive gives shell tab-completion via dotnet-suggest for
 Single project, layered by namespace. Dependency direction is strictly downward.
 
 ```
-Redic/
+Redirepl/
   Program.cs                  – entry: parse args → pick mode (one-shot | repl | special mode)
   Cli/
-    RedicCommandLine.cs       – redis-cli-compatible flag parser (see §6; "CommandLineOptions"
-    RedicOptions.cs             collides with System.CommandLine type names)
+    RedireplCommandLine.cs       – redis-cli-compatible flag parser (see §6; "CommandLineOptions"
+    RedireplOptions.cs             collides with System.CommandLine type names)
     ExitCodes.cs
   Protocol/                   – the RESP3 layer (no dependencies upward)
     RespConnection.cs         – socket + optional SslStream + PipeReader/PipeWriter, HELLO
@@ -158,12 +158,12 @@ Redic/
     OutputSink.cs             – stdout or file; IBufferWriter<byte>-based, UTF-8 direct
   Repl/
     ReplSession.cs            – prompt loop, connection state, mode switches
-    RedicPromptCallbacks.cs   – PrettyPrompt callbacks (completion/highlight/overloads/keys)
+    RedireplPromptCallbacks.cs   – PrettyPrompt callbacks (completion/highlight/overloads/keys)
     InputParser.cs            – tokenize per redis-cli quoting rules; repeat prefix; redirection
     History, MetaCommands (:decode, :set, …)
   Modes/
     Subscribe.cs, Monitor.cs, Scan.cs, BigKeys.cs, Stat.cs, Latency.cs, Pipe? (later)
-Redic.Tests/                  – integration tests (see §12)
+Redirepl.Tests/                  – integration tests (see §12)
 ```
 
 ---
@@ -181,8 +181,8 @@ renderers, codecs) sees only `PipeReader`/`PipeWriter`, never `Stream`.
   `Advance`/`FlushAsync`, send pump `output.Reader.ReadAsync()` → `socket.SendAsync` →
   `AdvanceTo`. ~150 lines, gives backpressure both ways and skips `NetworkStream` entirely.
 - **TLS: `SslStream` is unavoidable** — .NET has no pipe-native TLS; even Kestrel sandwiches
-  it (transport pipe → thin Stream adapter → `SslStream` → back to pipes). For redic the TLS
-  path is simply `Socket` → `NetworkStream` → `SslStream` → `PipeReader.Create(sslStream)` /
+  it (transport pipe → thin Stream adapter → `SslStream` → back to pipes). For redirepl the
+  TLS path is simply `Socket` → `NetworkStream` → `SslStream` → `PipeReader.Create(sslStream)` /
   `PipeWriter.Create(sslStream)`, packaged as another `IDuplexPipe`. Writing our own
   pipe↔stream adapter under SslStream would buy nothing over `NetworkStream` as the base.
   Upper layers can't tell the difference — the Stream is an implementation detail of the TLS
@@ -194,7 +194,7 @@ renderers, codecs) sees only `PipeReader`/`PipeWriter`, never `Stream`.
   `--cert`/`--key` → `X509Certificate2.CreateFromPemFile`; `--sni` → `TargetHost`.
   `--tls-ciphers`/`--tls-ciphersuites` → `CipherSuitesPolicy` (**PlatformNotSupported on
   Windows** — accept the flags, warn on Windows).
-- *(As built in Phase 4.)* Both transports sit behind `IRedicTransport : IDuplexPipe,
+- *(As built in Phase 4.)* Both transports sit behind `IRedireplTransport : IDuplexPipe,
   IAsyncDisposable`, so nothing above the boundary can tell TLS from plaintext.
   `--cacert`/`--cacertdir` install a **custom root trust store**
   (`X509ChainTrustMode.CustomRootTrust`) rather than blanket-approving chain errors, and the
@@ -271,8 +271,9 @@ can't interleave a streamed child body with parent construction, so `MGET big1 b
 forced full buffering. The implementation's push-based visitor is the correct core model and is
 now the spec.)*
 
-**The core reply model is a streaming visitor, `IRespVisitor`** (`Redic/Protocol/IRespVisitor.cs`):
-the `RespReader` pushes events in wire order as bytes arrive — `OnReplyStart`/`OnReplyEnd`,
+**The core reply model is a streaming visitor, `IRespVisitor`**
+(`Redirepl/Protocol/IRespVisitor.cs`): the `RespReader` pushes events in wire order as bytes
+arrive — `OnReplyStart`/`OnReplyEnd`,
 `OnScalar(in RespScalar)` for fully-buffered values, balanced `OnAggregateStart(type,
 count)`/`OnAggregateEnd` pairs (maps/attributes report *pair* counts), and
 `OnStreamedStringAsync(type, length, verbatimEncoding, PipeReader body, ct)` for bulk payloads
@@ -299,14 +300,14 @@ simple error) because rendering depends on it.
 
 ## 6. Command-line surface
 
-Grammar: `redic [OPTIONS] [cmd [arg [arg ...]]]`. No command → REPL (or stdin batch mode if
+Grammar: `redirepl [OPTIONS] [cmd [arg [arg ...]]]`. No command → REPL (or stdin batch mode if
 stdin isn't a tty). Phases: **P1** = MVP, **P2** = follow-up, **P3** = later/nice-to-have.
 
 | Flags | Phase | Notes |
 |---|---|---|
-| `-h`, `-p`, `-s`, `-n`, `-a`, `--user`, `--pass`, `--askpass`, `--no-auth-warning`, `REDISCLI_AUTH` env | P1 | identical semantics to redis-cli; also honor `REDIC_AUTH` |
+| `-h`, `-p`, `-s`, `-n`, `-a`, `--user`, `--pass`, `--askpass`, `--no-auth-warning`, `REDISCLI_AUTH` env | P1 | identical semantics to redis-cli; also honor `REDIREPL_AUTH` |
 | `-u <uri>` | P1 | `redis://[user][:pass@]host[:port][/db]`, `rediss://` implies TLS, percent-encoding, **no query params** (redis-cli parity) |
-| `-2` / `-3` | ✅ P1 | redic is RESP3-only (D2): `-3` is an accepted **no-op** (we already do what it asks); `-2` errors with a pointer to redis-cli for RESP2 servers |
+| `-2` / `-3` | ✅ P1 | redirepl is RESP3-only (D2): `-3` is an accepted **no-op** (we already do what it asks); `-2` errors with a pointer to redis-cli for RESP2 servers |
 | `-x` / `-X <tag>` | P1 | last-arg / tagged-arg from stdin (binary-safe) |
 | `-r <n>` / `-i <sec>` | P1 | repeat + interval (`-1` = forever; fractional seconds) |
 | `--raw` / `--no-raw` / `-d` / `-D` | P1 | raw is default when stdout is not a tty (`Console.IsOutputRedirected`) |
@@ -314,8 +315,8 @@ stdin isn't a tty). Phases: **P1** = MVP, **P2** = follow-up, **P3** = later/nic
 | `-e` | ✅ P1 | exit 1 on server error reply; the error goes to **stderr** and stdout is suppressed for that reply (redis-cli parity, verified) |
 | `-t <sec>` | P1 | connect timeout |
 | `--show-pushes yes\|no` | ✅ P1 | default yes when stdout is a tty **and `-o` is not given** (a push would corrupt the output file) |
-| `-o <file>` | ✅ P1 | **redic extension**, see §9 |
-| `--decode <chain>`, `--encode <chain>` | ✅ P3 | **redic extensions**, see §9 |
+| `-o <file>` | ✅ P1 | **redirepl extension**, see §9 |
+| `--decode <chain>`, `--encode <chain>` | ✅ P3 | **redirepl extensions**, see §9 |
 | `--tls`, `--sni`, `--cacert`, `--cacertdir`, `--insecure`, `--cert`, `--key`, `--tls-ciphers`, `--tls-ciphersuites` | ✅ P4 | §4.1; any of them implies `--tls`, since a certificate on a plaintext connection can only be a mistake |
 | `--name` | ✅ P1 | `CLIENT SETNAME` after the handshake |
 | `--quoted-input`, `-4`/`-6`, `--verbose` | P2 | not implemented |
@@ -327,7 +328,7 @@ stdin isn't a tty). Phases: **P1** = MVP, **P2** = follow-up, **P3** = later/nic
 | `-c` cluster follow (MOVED/ASK) | ✅ P5 | reconnect to target, `ASKING`, follow up to 16 hops, print `-> Redirected...` at the prompt only |
 | `--pipe`, `--rdb`, `--replica`, `--eval`, `--ldb`, `--cluster`, `--hotkeys`, `--keystats`, `--lru-test`, `--intrinsic-latency` | out of scope | print "not supported" pointing at redis-cli |
 
-Environment: `REDIC_HISTFILE` (default `~/.redic_history`), `REDISCLI_AUTH`/`REDIC_AUTH`,
+Environment: `REDIREPL_HISTFILE` (default `~/.redirepl_history`), `REDISCLI_AUTH`/`REDIREPL_AUTH`,
 `NO_COLOR` (honored by PrettyPrompt automatically).
 
 ### 6.1 Argument parsing: System.CommandLine 3.0.0-preview.7 (⚠ read this before writing code)
@@ -372,7 +373,7 @@ suite, and an internal 3.0.0-rc.1 build already exists with this surface unchang
 **The redis-cli grammar recipe (all behaviors verified by execution):**
 
 ```csharp
-var root = new RootCommand("redic — Redis CLI");
+var root = new RootCommand("redirepl — Redis CLI");
 
 // 1. redis-cli owns -h for host. Steal it from the built-in help option FIRST:
 root.Options.OfType<HelpOption>().Single().Aliases.Remove("-h");
@@ -405,10 +406,10 @@ Execution-verified behaviors this gives us:
   first positional is verbatim. Exactly redis-cli's rule.
 - `SET @key value` with `ResponseFileTokenReplacer = null` → `@key` preserved. (With the
   default config it becomes a "Response file not found" error — do not forget this.)
-- Caveat: a leading *unknown* option (`redic --badopt GET k`) is NOT an error — it becomes
+- Caveat: a leading *unknown* option (`redirepl --badopt GET k`) is NOT an error — it becomes
   `cmd[0]`. Add a validator: if `cmd[0]` starts with `-`, report a usage error (redis-cli
   errors on unrecognized options too).
-- `--help` parses to `result.Action` = `HelpAction`; `result.Invoke()` runs it. Since redic's
+- `--help` parses to `result.Action` = `HelpAction`; `result.Invoke()` runs it. Since redirepl's
   real work needs async + custom plumbing, the recommended pattern is: `Parse(...)`, handle
   `Errors`, then if `result.Action is not null` (help/version/suggest) call `result.Invoke()`
   and exit; otherwise proceed with our own main flow reading `GetValue(...)`.
@@ -435,15 +436,15 @@ Additional verified 3.0-preview notes:
 
 **Shell tab-completion — two systems, both free:**
 - **dotnet-suggest (dynamic):** the `suggest` directive ships enabled on `RootCommand`. Users
-  with the `dotnet-suggest` global tool + shell shim get completion of redic's options
+  with the `dotnet-suggest` global tool + shell shim get completion of redirepl's options
   automatically (apps installed as .NET global tools are discovered automatically; otherwise
   one-time `dotnet-suggest register --command-path <path>`). Dynamic completions (Redis command
   names as the first `cmd` word) plug in via `cmdArg.CompletionSources.Add(ctx => ...)` — worth
   doing since the command table is embedded anyway (P2).
 - **`System.CommandLine.StaticCompletions` (new sibling package, first published at
   preview.7):** generates static completion scripts for bash/zsh/pwsh/fish/nushell from the
-  command tree (`redic completions script bash`), no dotnet-suggest tool needed; mark the `cmd`
-  argument `IsDynamic` so the generated script calls back into redic (via `[suggest]`) for
+  command tree (`redirepl completions script bash`), no dotnet-suggest tool needed; mark the `cmd`
+  argument `IsDynamic` so the generated script calls back into redirepl (via `[suggest]`) for
   Redis command names only. AOT-safe. Adopt in P2/P3 —
   https://github.com/dotnet/command-line-api/blob/main/src/System.CommandLine.StaticCompletions/README.md
 
@@ -467,12 +468,12 @@ round-trips).
   (this is what makes `INFO` pretty under RESP3).
   *(Corrected premise, verified in Phase 1: redis-cli doesn't render big numbers as "unknown
   type" — it **aborts the connection with a protocol error** on big numbers, blob errors, and
-  attributes. Redic rendering all three properly is a bigger win than originally claimed, and
+  attributes. Redirepl rendering all three properly is a bigger win than originally claimed, and
   there is no redis-cli precedent to be "like" for them.)*
 - Arrays: 1-based `N)` numbering, index column width = digits of max index, nested collections
   continue on the same line for element 1, subsequent lines indented by `idxlen + 2`.
 - Sets: `1~`, Maps: `1# "key" => "value"` (pairs numbered), empties `(empty array/hash/set)`.
-- Attributes: redic-defined format (no redis-cli precedent exists, see above) — a dim
+- Attributes: redirepl-defined format (no redis-cli precedent exists, see above) — a dim
   `(attribute)` marker laid out like a map, before the reply it annotates. Pushes render as
   arrays prefixed `(push)`, with continuation lines indented to stay aligned under the marker
   (`IIndentedVisitor`).
@@ -488,8 +489,8 @@ round-trips).
 ### 7.2 Raw
 
 Bare bytes exactly (status/bulk/verbatim verbatim; integer digits; nil → empty; error → message;
-aggregates joined by `-d`, replies by `-D`). This is the binary-safe path: `redic GET k > f` and
-`redic -o f GET k` produce exact value bytes.
+aggregates joined by `-d`, replies by `-D`). This is the binary-safe path: `redirepl GET k > f` and
+`redirepl -o f GET k` produce exact value bytes.
 
 ### 7.3 CSV and JSON
 
@@ -511,7 +512,7 @@ whatever the value's bytes were.
 rule settles the five places redis-cli's JSON output breaks down, each of which is therefore a
 deliberate, documented deviation rather than an oversight:
 
-| Reply | redis-cli 8.10.0 | redic |
+| Reply | redis-cli 8.10.0 | redirepl |
 |---|---|---|
 | `-ERR bad` | `error:"ERR bad"` (not JSON) | `{"error":"ERR bad"}` |
 | `,inf` / `,nan` | bare `inf` / `nan` (not JSON) | `"inf"` / `"nan"` |
@@ -524,7 +525,7 @@ for every frame type including the ones above, and `JsonDocument.Parse` rejects 
 so a skipped attribute that still emitted something would fail there.
 
 Attributes are dropped from **raw** output too, for a different reason: raw is the binary-safe
-payload channel, and `redic -o file GET k` must produce exactly the value's bytes. They are still
+payload channel, and `redirepl -o file GET k` must produce exactly the value's bytes. They are still
 rendered in the human format (§7.1).
 
 ---
@@ -534,7 +535,7 @@ rendered in the human format (§7.1).
 ### 8.1 Session shell
 
 ```csharp
-var prompt = new Prompt(historyFile, new RedicPromptCallbacks(session), configuration: cfg);
+var prompt = new Prompt(historyFile, new RedireplPromptCallbacks(session), configuration: cfg);
 while (true) {
     var r = await prompt.ReadLineAsync();
     if (!r.IsSuccess) continue;                       // Ctrl-C at prompt clears line
@@ -552,7 +553,7 @@ redis-cli behaves the same for blocked commands).
   *(Phase 4: the `(subscribed mode)` state listed here originally is unreachable and was dropped.
   §8.3's model returns to the prompt only by dropping the connection, so the session is never
   subscribed while a prompt is drawn.)*
-- **Meta-commands** (redic-specific, `:`-prefixed so they can't collide with server commands):
+- **Meta-commands** (redirepl-specific, `:`-prefixed so they can't collide with server commands):
   `:decode <chain|off>`, `:encode <chain|off>`, `:set hints on|off`, `:help`. Plus redis-cli
   parity built-ins handled client-side: `HELP [cmd|@group]`, `CLEAR`, `QUIT`/`EXIT`,
   `CONNECT host port`, repeat prefix `5 INCR x`.
@@ -581,7 +582,7 @@ redis-cli behaves the same for blocked commands).
   `ReplSession`, and the pane takes over exactly where the list gives up. It then re-renders on
   every keystroke until the line is submitted or `GetOverloadsAsync` stops resolving a command.
 - Accepted cost of that binding: PrettyPrompt gives the arrow keys to whichever pane is open, so
-  while the hint is up, Up/Down cycle overloads (a no-op — redic renders one) instead of
+  while the hint is up, Up/Down cycle overloads (a no-op — redirepl renders one) instead of
   recalling history. Escape closes the pane and hands them back, and `:set hints off` keeps it
   from ever opening. Recall from an empty prompt is unaffected: with no command to resolve there
   is no overload, so the pane is closed.
@@ -615,7 +616,7 @@ sees messages once a 64 KB buffer fills is useless.
 
 **Blocking commands need nothing here**, contrary to the original text above. `BLPOP`, `XREAD
 BLOCK`, `WAIT` and friends send exactly one reply, so they wait in the ordinary path and Ctrl-C
-abandons them like any other command. redic therefore has no list of blocking commands to keep up
+abandons them like any other command. redirepl therefore has no list of blocking commands to keep up
 to date, which a test pins deliberately.
 
 Ctrl-C ends the mode rather than the session, and **drops the connection** rather than sending
@@ -648,11 +649,11 @@ buffering; only `auto` (sniffing), `json`, and `hex` need the whole value.
 
 The JSON formatter (as built in Phase 3, revised from the original spec):
 - **Parses with `Utf8JsonReader` but does NOT use `Utf8JsonWriter`.** Probed, not assumed: the
-  writer forces a choice redic must not make — typed `Write*Value` indents but rewrites content
+  writer forces a choice redirepl must not make — typed `Write*Value` indents but rewrites content
   (numbers round-trip through `double`, so big/precise numerics are destroyed; every encoder
   escapes astral characters, so an emoji comes back as two backslash-u surrogate escapes
   instead of its UTF-8 bytes), while `WriteRawValue` preserves
-  bytes but emits no indentation under either validation mode. Since redic exists to show what
+  bytes but emits no indentation under either validation mode. Since redirepl exists to show what
   is actually stored, it emits indentation/structure itself and **copies token bytes verbatim**.
   Invalid JSON → error with byte position, from the reader.
 - **Formats atomically into memory; declines above 64 MB** (clear message, previous-stage bytes
@@ -681,15 +682,15 @@ surfaced loudly.
 ### 9.2 One-shot UX
 
 ```bash
-redic --decode auto GET session:123            # sniff: gzip → json → pretty-printed
-redic --decode zstd,json GET big:key           # explicit chain
-redic --decode zstd -o value.json GET big:key  # decode + stream to file, binary-safe
-redic --encode gzip -x SET key < file.json     # compress stdin before storing
-redic --encode json -x SET key < file.json     # validate+minify JSON before storing
+redirepl --decode auto GET session:123            # sniff: gzip → json → pretty-printed
+redirepl --decode zstd,json GET big:key           # explicit chain
+redirepl --decode zstd -o value.json GET big:key  # decode + stream to file, binary-safe
+redirepl --encode gzip -x SET key < file.json     # compress stdin before storing
+redirepl --encode json -x SET key < file.json     # validate+minify JSON before storing
 ```
 
 `--decode` sets the display chain for that invocation; `--encode` transforms the stdin-provided
-argument (`-x`/`-X`) before it is sent. `-o <file>` is a redic extension: stream the (decoded)
+argument (`-x`/`-X`) before it is sent. `-o <file>` is a redirepl extension: stream the (decoded)
 reply payload raw to a file regardless of tty (equivalent to `--raw -D "" > file` but explicit,
 binary-safe on Windows, and compatible with decode chains).
 
@@ -735,7 +736,7 @@ Targets (integration-test-enforced where practical):
   CLI process; the truly huge direction (GET) already meets the strict bound. Phase 1 measured
   99.4 MB peak working set ≈ 75 MB over baseline: within this target.)*
 - Optional future optimization (not required): when stdin is a **seekable** handle
-  (`redic -x SET k < file` under cmd/bash — note PowerShell has no `<` redirection), the length
+  (`redirepl -x SET k < file` under cmd/bash — note PowerShell has no `<` redirection), the length
   is knowable upfront, so the body can stream straight from the file with zero
   buffering/spooling, restoring the < 16 MB bound for that case.
 - 100k-element `LRANGE` render to non-tty stdout: no per-element string allocations
@@ -769,7 +770,7 @@ Everything above is server-neutral by design: RESP3 + `HELLO` negotiation, live 
 ## 12. Testing strategy — integration-first
 
 Per project owner preference: integration tests against a real server, not unit-test mocks. xUnit
-project `Redic.Tests`.
+project `Redirepl.Tests`.
 
 - **The server**: `RedisAvailability` starts one **Testcontainers** `redis:8.10.0` container per
   test run and exposes its mapped host/port; everything else in the suite reads those. The version
@@ -782,10 +783,10 @@ project `Redic.Tests`.
     server is a throwaway — it includes `SEGFAULT`, `PANIC` and `SLEEP`.
   - **No shared state to defend.** The suite may flush databases freely; nothing it does can reach
     a developer's own data.
-  - **Reproducible metadata.** The opt-in `REDIC_REGENERATE_COMMANDS=1` snapshot regeneration reads
-    `COMMAND DOCS` from the pinned image, so it produces the same `commands.json` on any machine.
-    That image bundles `search`, `vectorset`, `timeseries`, `bf` and `ReJSON`, so their commands
-    are in scope.
+  - **Reproducible metadata.** The opt-in `REDIREPL_REGENERATE_COMMANDS=1` snapshot regeneration
+    reads `COMMAND DOCS` from the pinned image, so it produces the same `commands.json` on any
+    machine. That image bundles `search`, `vectorset`, `timeseries`, `bf` and `ReJSON`, so their
+    commands are in scope.
   - **Cleanup is Ryuk's.** xUnit v2 has no assembly-wide teardown hook, so nothing stops the
     container explicitly; the Testcontainers resource reaper removes it when the test process
     exits, however it exits.
@@ -801,11 +802,11 @@ project `Redic.Tests`.
   `DEBUG PROTOCOL <type>`. Corrected facts from Phase 1: the supported type list is
   `string|integer|double|bignum|null|array|set|map|attrib|push|verbatim|true|false` (there is
   **no `err`**, and `push`/`attrib` send that frame *plus* a following real reply). The
-  canned-bytes harness `Redic.Tests/Infrastructure/RespTestHarness.cs` covers every type offline as
-  well, for the frames a server will not produce. Also: huge-value streaming
+  canned-bytes harness `Redirepl.Tests/Infrastructure/RespTestHarness.cs` covers every type offline
+  as well, for the frames a server will not produce. Also: huge-value streaming
   (SET 100 MB random, GET asserting content hash and bounded `GC.GetAllocatedBytesForCurrentThread`);
   binary-safety (values containing `\r\n\0` and every byte 0–255).
-- **End-to-end CLI tests**: run the published `redic` binary as a subprocess with args + piped
+- **End-to-end CLI tests**: run the published `redirepl` binary as a subprocess with args + piped
   stdin/stdout, assert exact bytes: output-format parity cases (TTY vs redirected, `--json`,
   `--csv`, `-d`/`-D`), `-x`/`-X` round-trips, codec chains (`--encode gzip` then `--decode
   auto`), `-o` binary fidelity, exit codes (`-e`), `-r`/`-i`, URI parsing, pub/sub
@@ -818,7 +819,7 @@ project `Redic.Tests`.
   `FakeConsole` drives the *real* PrettyPrompt loop — testing the integration, not just
   dispatch (this caught the Enter/completion-commit interaction). Gotcha for future fakes: the
   fake must report `KeyAvailable = false`, or PrettyPrompt treats a key burst as pasted text
-  and Enter never submits. Plus direct `RedicPromptCallbacks` assertions
+  and Enter never submits. Plus direct `RedireplPromptCallbacks` assertions
   (completions/overloads/highlighting) against a live `COMMAND DOCS` load.
 - **Input-parser differential tests**: the REPL tokenizer (reimplementation of redis
   `sdssplitargs`, `byte[]` tokens for binary safety) is verified against redis-cli *itself* —
@@ -828,7 +829,7 @@ project `Redic.Tests`.
 - **Format parity harness** (optional but valuable): if `redis-cli` is available on PATH, run
   the same command through both binaries and diff output for a matrix of replies.
 - **Streaming-mode fixtures** (as built in Phase 4, all keep-mandatory): the modes that never exit
-  cannot use "run to completion, then assert", so `RedicProcess.Start` returns a `RedicStream`
+  cannot use "run to completion, then assert", so `RedireplProcess.Start` returns a `RedireplStream`
   read a line at a time with a timeout, and `SharedBuffer` is a stream a test can read *while* the
   code under test writes to it — the test has to see the message before it can decide to
   interrupt. Push delivery is tested with real client-side-caching invalidations
@@ -869,7 +870,7 @@ Each phase ends green on integration tests and runnable end-to-end.
   safe `sdssplitargs` tokenizer (differential-tested against redis-cli via ECHO), prompt states
   (`[db]`/`(TX)`), history, HELP/HELP @group/CONNECT/CLEAR/repeat-prefix/F1/Ctrl+D, Ctrl+C
   abandon-and-reconnect, COMMAND DOCS → argument tree/subcommands/syntax renderer + 233 KB
-  embedded snapshot fallback (regenerate: `REDIC_REGENERATE_COMMANDS=1`), completions with docs
+  embedded snapshot fallback (regenerate: `REDIREPL_REGENERATE_COMMANDS=1`), completions with docs
   pane + overload hints + highlighting. 341 tests green. Deferred within-phase (per §8.2/§13):
   key-position completion via bounded SCAN; SUBSCRIBE/MONITOR/blocking modes are Phase 4.
   Syntax-renderer defects found by dogfooding over gnarly commands (BITFIELD/SORT block
@@ -913,14 +914,14 @@ Each phase ends green on integration tests and runnable end-to-end.
     specification of its own bucket table, and the recovered colour ramp is green-to-red — not the
     greyscale-into-yellow one the adjacent mono palette suggests.
   - **`--bigkeys` summary order is a deliberate deviation.** redis-cli iterates an internal hash
-    table, and the order is not stable between runs on the same data. redic fixes it so successive
-    runs are diffable; parity is enforced by comparing both binaries' output as line *sets*, which
-    still pins every line byte for byte.
+    table, and the order is not stable between runs on the same data. redirepl fixes it so
+    successive runs are diffable; parity is enforced by comparing both binaries' output as line
+    *sets*, which still pins every line byte for byte.
   - **A redirect is an error reply**, so under `-c` top-level errors are captured before rendering
     and only replayed once they turn out not to be redirects — reusing the mechanism `-e` already
     needed. Without that, a streaming client prints the `MOVED` before it can act on it.
-  - redis-cli follows redirects unboundedly; redic stops at 16 hops, because two nodes disagreeing
-    about a slot otherwise hang the client rather than reporting anything.
+  - redis-cli follows redirects unboundedly; redirepl stops at 16 hops, because two nodes
+    disagreeing about a slot otherwise hang the client rather than reporting anything.
   - Percentiles use a fixed two-tier histogram (1 µs to 100 ms, then 1 ms to a minute) so memory is
     constant however long a session runs — the same trade hdr_histogram makes, without the
     dependency.

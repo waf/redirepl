@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Redirepl.Tests/Redirepl.Tests.csproj" />
+  <Project Path="Redirepl/Redirepl.csproj" />
+</Solution>

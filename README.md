@@ -1,4 +1,4 @@
-# redic
+# redirepl
 
 A Redis/Valkey command-line client for .NET 10, in the spirit of `redis-cli`, with first-class
 RESP3 support, streaming of huge values, and (from Phase 3) built-in decoding of JSON / gzip /
@@ -8,7 +8,7 @@ See [DESIGN.md](DESIGN.md) for the full design and rationale.
 
 ## Status
 
-**Phases 1–5 complete** — every redis-cli mode that is in scope, plus redic's own extensions.
+**Phases 1–5 complete** — every redis-cli mode that is in scope, plus redirepl's own extensions.
 
 | Phase | Scope | State |
 |---|---|---|
@@ -28,11 +28,11 @@ those. Still unimplemented from redis-cli's surface: `--quoted-input`, `-4`/`-6`
 The gap redis-cli never filled: values that are compressed or JSON display as themselves.
 
 ```bash
-redic --decode auto GET session:123          # sniff gzip/zstd/lz4/zlib, then pretty-print JSON
-redic --decode zstd,json GET big:key         # explicit chain
-redic --decode gzip -o value.bin GET big:key # decode straight to a file
-redic --encode gzip -x SET key < file.json   # compress before storing
-redic --encode json -x SET key < file.json   # validate and minify before storing
+redirepl --decode auto GET session:123          # sniff gzip/zstd/lz4/zlib, then pretty-print JSON
+redirepl --decode zstd,json GET big:key         # explicit chain
+redirepl --decode gzip -o value.bin GET big:key # decode straight to a file
+redirepl --encode gzip -x SET key < file.json   # compress before storing
+redirepl --encode json -x SET key < file.json   # validate and minify before storing
 ```
 
 In the REPL, a chain or a redirect can be appended to any command:
@@ -60,12 +60,12 @@ the user did not ask for is worse than refusing.
 
 ### The REPL
 
-Run `redic` with no command to get an interactive prompt:
+Run `redirepl` with no command to get an interactive prompt:
 
 - **Completion** of command names, container subcommands (`CLIENT ` → `LIST`, `GETNAME`, …) and
   keyword arguments (`SET k v ` → `NX`, `EX`, `KEEPTTL`, …), with a documentation pane showing
   syntax, summary, version and complexity. Driven by the connected server's `COMMAND DOCS`, so
-  module and Valkey-specific commands complete without a redic release.
+  module and Valkey-specific commands complete without a redirepl release.
 - **Hints**: the space after a command opens a pane showing its full syntax, with the argument
   under the caret highlighted and described. It stays up for the rest of the line, which is where
   the completion list leaves off — that closes as soon as an argument is started. Escape dismisses
@@ -82,7 +82,7 @@ Run `redic` with no command to get an interactive prompt:
   and a `5 INCR x` repeat prefix.
 - **F1** opens the current command's documentation (redis.io, or valkey.io when connected to Valkey).
 - **Ctrl+D** on an empty line exits; **Ctrl+C** clears the line, or abandons a running command.
-- History persists to `REDIC_HISTFILE` (default `~/.redic_history`).
+- History persists to `REDIREPL_HISTFILE` (default `~/.redirepl_history`).
 
 `SUBSCRIBE`, `PSUBSCRIBE`, `SSUBSCRIBE` and `MONITOR` leave the prompt for a plain streaming
 read-loop — PrettyPrompt owns the screen while it is reading a line, so nothing else may write
@@ -101,13 +101,13 @@ Not yet implemented from the REPL design: key-position completion via a bounded 
 
 ### Scripts on stdin
 
-With no command and a redirected stdin, redic reads commands one per line — the same session the
-prompt drives, so quoting, the repeat prefix, `HELP`/`QUIT` and the codec suffixes all behave
+With no command and a redirected stdin, redirepl reads commands one per line — the same session
+the prompt drives, so quoting, the repeat prefix, `HELP`/`QUIT` and the codec suffixes all behave
 identically:
 
 ```bash
-printf 'SET k v\nGET k | json\n' | redic
-redic --csv < commands.txt
+printf 'SET k v\nGET k | json\n' | redirepl
+redirepl --csv < commands.txt
 ```
 
 Output defaults to raw, since stdout is not a terminal. Following redis-cli, an error does not stop
@@ -118,10 +118,10 @@ need the `\xHH` escapes the tokenizer already understands — the same constrain
 ### TLS
 
 ```bash
-redic --tls --cacert ca.pem -h redis.internal
-redic -u rediss://redis.internal:6380/2
-redic --cacert ca.pem --sni redis.internal -h 10.0.0.7   # connect by address, validate by name
-redic --tls --cert client.pem --key client.key           # mutual TLS
+redirepl --tls --cacert ca.pem -h redis.internal
+redirepl -u rediss://redis.internal:6380/2
+redirepl --cacert ca.pem --sni redis.internal -h 10.0.0.7   # connect by address, validate by name
+redirepl --tls --cert client.pem --key client.key           # mutual TLS
 ```
 
 Any TLS flag implies `--tls`, since handing a certificate to a plaintext connection can only be a
@@ -131,13 +131,13 @@ adding to it, so a private CA works without installing anything; they answer "wh
 turns validation off entirely. Certificate paths are checked before the connection is attempted.
 
 `--tls-ciphers` and `--tls-ciphersuites` are accepted everywhere but only take effect on Linux and
-macOS: .NET's `CipherSuitesPolicy` is not supported on Windows, where redic warns and continues
+macOS: .NET's `CipherSuitesPolicy` is not supported on Windows, where redirepl warns and continues
 rather than failing a command line that works elsewhere.
 
 ### Clusters
 
 ```bash
-redic -c -h node1 GET user:1        # follows MOVED/ASK to whichever node owns the slot
+redirepl -c -h node1 GET user:1        # follows MOVED/ASK to whichever node owns the slot
 ```
 
 `-c` follows redirects and stays on the node that answered, sending `ASKING` first when the
@@ -145,7 +145,7 @@ redirect was an `ASK`. The notice — `-> Redirected to slot [1234] located at h
 printed only at the prompt, so a script's stdout stays payload-only; the prompt also moves to the
 new node.
 
-Unlike redis-cli, redic gives up after 16 hops rather than following redirects forever: two nodes
+Unlike redis-cli, redirepl gives up after 16 hops rather than following redirects forever: two nodes
 that disagree about a slot would otherwise ping-pong the client indefinitely, and a hang is a worse
 way to learn that than an error. Cluster *management* (`--cluster create/reshard/…`) remains out of
 scope.
@@ -153,9 +153,9 @@ scope.
 ### Finding big keys
 
 ```bash
-redic --bigkeys                    # biggest key of each type, plus per-type totals
-redic --memkeys                    # the same, measured with MEMORY USAGE
-redic --memkeys-samples 5          # implies --memkeys
+redirepl --bigkeys                    # biggest key of each type, plus per-type totals
+redirepl --memkeys                    # the same, measured with MEMORY USAGE
+redirepl --memkeys-samples 5          # implies --memkeys
 ```
 
 Both scan the whole keyspace with `SCAN` and report the largest key per type. The scan is
@@ -165,17 +165,17 @@ commands — so it stays usable on a large keyspace.
 One deliberate deviation: redis-cli prints the summary blocks in the iteration order of an internal
 hash table, which is not stable — the same server with the same keys gives `lists, hashs, streams,
 strings, sets, zsets` in one run and `sets, hashs, lists, streams, strings, zsets` in another.
-redic uses a fixed order, so successive runs can be diffed against each other. Every line is
+redirepl uses a fixed order, so successive runs can be diffed against each other. Every line is
 otherwise byte-identical, enforced by comparing both binaries' output as line sets.
 
 ### Measuring latency
 
 ```bash
-redic --latency                              # updates one line in place on a terminal
-redic --latency --csv -i 0.5                 # samples for 0.5 s, prints one line, exits
-redic --latency-history -i 5                 # one summary line per 5-second window
-redic --latency-percentiles 50,99,99.99
-redic --latency-dist                         # coloured distribution chart (--mono for greyscale)
+redirepl --latency                              # updates one line in place on a terminal
+redirepl --latency --csv -i 0.5                 # samples for 0.5 s, prints one line, exits
+redirepl --latency-history -i 5                 # one summary line per 5-second window
+redirepl --latency-percentiles 50,99,99.99
+redirepl --latency-dist                         # coloured distribution chart (--mono for greyscale)
 ```
 
 Latency is the round-trip time of `PING`, sampled every 10 ms and reported in milliseconds to
@@ -190,8 +190,8 @@ reports `p99.90`, not `p99.9`.
 ### Watching a server
 
 ```bash
-redic --stat            # a line per second
-redic --stat -i 0.2
+redirepl --stat            # a line per second
+redirepl --stat -i 0.2
 ```
 
 ```
@@ -206,9 +206,9 @@ already parses it.
 ### Listing keys
 
 ```bash
-redic --scan                                  # every key, one per line
-redic --scan --pattern 'user:*' --count 500
-redic --scan --quoted-pattern '"key:\x00*"'   # a pattern containing bytes no shell can pass
+redirepl --scan                                  # every key, one per line
+redirepl --scan --pattern 'user:*' --count 500
+redirepl --scan --quoted-pattern '"key:\x00*"'   # a pattern containing bytes no shell can pass
 ```
 
 `--scan` walks the keyspace with `SCAN`, never `KEYS`. Keys print bare, or `sdscatrepr`-quoted
@@ -224,7 +224,7 @@ under `--no-raw`; `--json` and `--csv` do not apply, matching redis-cli.
 `--tls` `--sni` `--cacert` `--cacertdir` `--insecure` `--cert` `--key` `--tls-ciphers`
 `--tls-ciphersuites` `-3` `--help` `--version`
 
-`REDIC_AUTH` and `REDISCLI_AUTH` are honoured for the password.
+`REDIREPL_AUTH` and `REDISCLI_AUTH` are honoured for the password.
 
 ## Build and test
 
@@ -260,14 +260,14 @@ supply: the comparisons pipe stdin and assert raw output bytes, neither of which
 These are deliberate. Everything else in the human and raw output formats is byte-for-byte
 identical to redis-cli 8.10.0, enforced by the parity tests.
 
-**RESP3 only.** redic sends `HELLO 3` and fails with a clear message if the server cannot speak
+**RESP3 only.** redirepl sends `HELLO 3` and fails with a clear message if the server cannot speak
 it; there is no RESP2 fallback and no `-2`/`-3` protocol switch (`-3` is accepted as a no-op).
 Requires Redis 6.0+ or Valkey. Use `redis-cli` for older servers.
 
 **Three frame types redis-cli cannot render.** Its bundled hiredis aborts the connection with a
-protocol error on big numbers (`(`), blob errors (`!`) and attributes (`|`). redic renders them:
+protocol error on big numbers (`(`), blob errors (`!`) and attributes (`|`). redirepl renders them:
 
-| Frame | redis-cli 8.10.0 | redic |
+| Frame | redis-cli 8.10.0 | redirepl |
 |---|---|---|
 | `(3492890328...` | `Unknown reply type: 13` | `(big number) 3492890328...` |
 | `!21\r\nSYNTAX invalid syntax` | `Protocol error, got "!" as reply type byte` | `(error) SYNTAX invalid syntax` |
@@ -279,8 +279,8 @@ which makes an invalidation message indistinguishable from a command's own reply
 to shown on a terminal and hidden when output is redirected or `-o` is used, so they can never
 corrupt a payload.
 
-**`-o <file>`** is a redic extension: stream the reply payload to a file, binary-safe regardless of
-tty. It implies `--raw -D ""`, so the file holds exactly the value bytes.
+**`-o <file>`** is a redirepl extension: stream the reply payload to a file, binary-safe regardless
+of tty. It implies `--raw -D ""`, so the file holds exactly the value bytes.
 
 **Auth failures are fatal.** `AUTH` is folded into the `HELLO 3` handshake, so bad credentials fail
 the connection. redis-cli sends `AUTH` separately, prints `AUTH failed: …` and carries on with an
@@ -288,10 +288,11 @@ unauthenticated connection.
 
 ### `--json` always emits one valid JSON document
 
-Every reply shape redis-cli renders as JSON, redic renders identically — checked byte for byte by
-the parity suite. The differences are the four shapes where redis-cli's output is not JSON at all:
+Every reply shape redis-cli renders as JSON, redirepl renders identically — checked byte for byte
+by the parity suite. The differences are the four shapes where redis-cli's output is not JSON at
+all:
 
-| Reply | redis-cli 8.10.0 | redic |
+| Reply | redis-cli 8.10.0 | redirepl |
 |---|---|---|
 | `-ERR bad` | `error:"ERR bad"` | `{"error":"ERR bad"}` |
 | `,inf` / `,nan` | `inf` / `nan` | `"inf"` / `"nan"` |
@@ -300,7 +301,7 @@ the parity suite. The differences are the four shapes where redis-cli's output i
 
 `--quoted-json` is affected too: given the value `a"b`, redis-cli emits `"a\\"b"`, escaping the
 backslash that `sdscatrepr` put in front of the quote but not the quote itself, so the string ends
-early and the document does not parse. redic escapes both, and the result decodes back to the
+early and the document does not parse. redirepl escapes both, and the result decodes back to the
 `sdscatrepr` text — which is the guarantee the format exists to provide.
 
 Combining `--json`, `--quoted-json`, `--csv`, `--raw` or `--no-raw` is a usage error rather than
@@ -308,8 +309,8 @@ Combining `--json`, `--quoted-json`, `--csv`, `--raw` or `--no-raw` is a usage e
 since `--quoted-json` is defined as "same as `--json`, but…".
 
 Attributes are dropped from `--raw` output for the same reason they are dropped from JSON and CSV:
-raw is the binary-safe payload channel, and `redic -o file GET k` must produce exactly the value's
-bytes. They are still rendered in the human format.
+raw is the binary-safe payload channel, and `redirepl -o file GET k` must produce exactly the
+value's bytes. They are still rendered in the human format.
 
 ### JSON formatting is bounded, not spilled
 
@@ -324,7 +325,7 @@ re-indented.
 ### Known gap
 
 A map value that is itself a *single-pair map whose own value spans several lines* is rendered on
-the `=> ` line where redis-cli would move it to its own line. redic decides this from the reply's
+the `=> ` line where redis-cli would move it to its own line. redirepl decides this from the reply's
 declared element counts as it streams; redis-cli buffers the entire formatted reply and re-measures
 it, which is incompatible with streaming a 500 MB value. Every other map-value layout — including
 nested single-element arrays, sets, and multi-pair maps — matches exactly and is covered by tests.
