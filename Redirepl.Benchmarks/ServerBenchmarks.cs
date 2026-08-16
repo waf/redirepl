@@ -29,6 +29,13 @@ public class ServerBenchmarks
     private const int HashFields = 500;
     private const int LargeValueBytes = 256 * 1024;
 
+    /// <summary>
+    /// Past <see cref="RespReader.DefaultStreamThreshold"/>, so this is the whole streaming path
+    /// end to end over a real socket — the shape DESIGN.md §10's "500 MB GET to a file grows the
+    /// heap by less than 16 MB" target is about. Watch the Allocated column, not the time.
+    /// </summary>
+    private const int StreamedValueBytes = 48 * 1024 * 1024;
+
     private readonly OutputSink _sink = new(Stream.Null);
     private RespConnection _connection = null!;
     private IRespVisitor _renderer = null!;
@@ -56,6 +63,9 @@ public class ServerBenchmarks
 
     [Benchmark(Description = "GET, 256 KiB value")]
     public ValueTask<RespType> GetLarge() => Execute("GET", KeyPrefix + "large");
+
+    [Benchmark(Description = "GET, 48 MiB value (streamed)")]
+    public ValueTask<RespType> GetStreamed() => Execute("GET", KeyPrefix + "streamed");
 
     [Benchmark(Description = "LRANGE, 1000 elements")]
     public ValueTask<RespType> LRange() => Execute("LRANGE", KeyPrefix + "list", "0", "-1");
@@ -85,6 +95,7 @@ public class ServerBenchmarks
     {
         await Run("SET", KeyPrefix + "small", "hello, world");
         await Run("SET", KeyPrefix + "large", new string('x', LargeValueBytes));
+        await Run("SET", KeyPrefix + "streamed", new string('x', StreamedValueBytes));
         await Run("DEL", KeyPrefix + "list");
         await Run("DEL", KeyPrefix + "hash");
 
