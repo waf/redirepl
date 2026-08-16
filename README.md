@@ -12,6 +12,22 @@ redirepl supports Redis 6.0 or later, or Valkey. This tool has been built with a
 
 ![Typing at the redirepl prompt: a syntax pane for SCAN, MATCH completing as a keyword argument, and a command list beside its documentation.](redirepl.gif)
 
+## Install
+
+Download the archive for your platform from the [latest release][], extract it, and put `redirepl`
+somewhere on your `PATH`. It is a single native binary with no runtime to install.
+
+| Platform | Asset |
+|---|---|
+| Windows (x64) | `redirepl-<version>-win-x64.zip` |
+| Linux (x64) | `redirepl-<version>-linux-x64.tar.gz` |
+| Linux (arm64) | `redirepl-<version>-linux-arm64.tar.gz` |
+| macOS (Apple Silicon) | `redirepl-<version>-osx-arm64.tar.gz` |
+
+On macOS, Gatekeeper quarantines a downloaded binary that is not notarised, so clear the attribute
+before the first run: `xattr -d com.apple.quarantine redirepl`.
+
+[latest release]: https://github.com/waf/redirepl/releases/latest
 
 ## Usage
 

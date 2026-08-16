@@ -7,6 +7,10 @@
     <Nullable>enable</Nullable>
     <AssemblyName>redirepl</AssemblyName>
     <RootNamespace>Redirepl</RootNamespace>
+    <!-- publish-release.ps1 reads this to decide the tag it pushes, and the release workflow looks
+         up the matching "## Release <version>" section of CHANGELOG.md. Bumping it here is the
+         whole of a release. -->
+    <Version>0.1.0</Version>
     <InvariantGlobalization>true</InvariantGlobalization>
     <LangVersion>latest</LangVersion>
     <!-- Publishing native cuts startup from ~65ms to ~14ms, which is what a shell-invoked CLI is

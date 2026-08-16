@@ -109,6 +109,20 @@ Either publish from a Developer PowerShell or prepend the installer directory:
 PATH="/c/Program Files (x86)/Microsoft Visual Studio/Installer:$PATH"
 ```
 
+### Releasing
+
+Bump `<Version>` in `Redirepl.csproj`, add a matching `## Release <version>` section to
+`CHANGELOG.md`, commit, then run `./publish-release.ps1`. It refuses to tag if the tree is dirty,
+if `main` is behind the remote, if the changelog section is missing or if the tag already exists —
+all of which are much cheaper to catch before the tag is pushed than after.
+
+The tag triggers `.github/workflows/release.yml`, which builds a native binary per RID (win-x64,
+linux-x64, linux-arm64, osx-arm64 — one job each, because AOT cannot cross-compile) and creates the
+GitHub release with the archives attached. The release notes are the changelog section, so that
+file is the single source of truth for what a release says.
+
+There is no NuGet package: the deliverable is a native binary, not a `dotnet tool`.
+
 ### What the tests need
 
 | Dependency | Used by | Absent → |
@@ -135,6 +149,23 @@ regeneration.
 
 Tests are serialized (`DisableTestParallelization`), because they share one server and some measure
 process-wide allocations. Anything that leaves state behind must clean up after itself.
+
+### CI
+
+`.github/workflows/main.yml` builds every PR on Linux and Windows but runs the suite only on Linux.
+`windows-latest` has Docker without Linux containers, so Testcontainers cannot start the server
+there and every server-backed test would skip — a green run that verified nothing. Windows still
+compiles, which is what catches a platform-specific build break.
+
+CI gets `redis-cli` by `docker cp`-ing it out of the same `redis:8.10.0` image the tests pin, not
+from `apt`, whose `redis-tools` is a different version and would fail the parity suites on version
+drift rather than on a real difference. The binary is dynamically linked but needs only libc,
+libssl, libz and libzstd, all present on the runner image (checked on `ubuntu:24.04`).
+
+The last step asserts the skip count is at most 1, which is the invariant above enforced. It
+derives the count as `total - executed` from the TRX: **the `notExecuted` attribute is always 0**
+with this xunit adapter, so reading it would let an entirely-skipped run pass — exactly the
+failure the step exists to catch.
 
 ## Finding your way around
 

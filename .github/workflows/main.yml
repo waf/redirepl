@@ -1,0 +1,78 @@
+name: main build
+
+on:
+  pull_request:
+  push:
+    branches:
+    - main
+
+jobs:
+  build:
+    strategy:
+      # Windows is the platform redirepl is developed on and Linux is the one that runs the tests,
+      # so a failure on either is worth seeing in full rather than cancelling the other.
+      fail-fast: false
+      matrix:
+        platform: [ubuntu-latest, windows-latest]
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Install Dotnet
+      uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Dotnet Installation Info
+      run: dotnet --info
+
+    - name: Build
+      run: dotnet build Redirepl.slnx
+
+    # The parity suites diff redirepl's stdout against redis-cli byte for byte, and the version is
+    # load-bearing: the expectations were captured from 8.10.0 (CLAUDE.md, "verify against
+    # redis-cli 8.10.0, don't recall"). Ubuntu's redis-tools package is a different version and
+    # would report failures that are really just version drift, so take the binary out of the same
+    # redis:8.10.0 image RedisAvailability already pins. It links only against libc, libssl, libz
+    # and libzstd, all of which the runner image has.
+    - name: Install redis-cli 8.10.0
+      if: matrix.platform == 'ubuntu-latest'
+      # Staged in RUNNER_TEMP and added to PATH rather than dropped in /usr/local/bin, which the
+      # runner user cannot be assumed to own. RedisCli.Locate scans PATH for the file by name, so
+      # any directory will do.
+      run: |
+        container=$(docker create redis:8.10.0)
+        docker cp "$container:/usr/local/bin/redis-cli" "$RUNNER_TEMP/redis-cli"
+        docker rm "$container"
+        chmod +x "$RUNNER_TEMP/redis-cli"
+        echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/redis-cli" --version
+
+    # Only Linux runs the suite. windows-latest has Docker but not Linux containers, so
+    # Testcontainers cannot start redis:8.10.0 there and every server-backed test would report a
+    # skip — a green run that verified almost nothing, which is the exact failure mode the skip
+    # attributes exist to make visible. Windows still builds, so a compile break is caught on both.
+    - name: Test
+      if: matrix.platform == 'ubuntu-latest'
+      run: dotnet test Redirepl.slnx --no-build --logger "trx;LogFileName=results.trx" --results-directory TestResults
+
+    # A skip in this suite means "I could not verify that" — no Docker, no redis-cli — so a run
+    # that is green because it skipped the comparisons is worse than a red one. Exactly one skip is
+    # expected: the opt-in REDIREPL_REGENERATE_COMMANDS snapshot regeneration (CLAUDE.md). More
+    # than that means the redis-cli extraction or the container failed silently.
+    - name: Assert only the expected test was skipped
+      if: matrix.platform == 'ubuntu-latest'
+      shell: pwsh
+      run: |
+        $counters = (Select-Xml -Path TestResults/results.trx -XPath '//*[local-name()="Counters"]').Node
+        # Derived, not read off the `notExecuted` attribute: the xunit adapter leaves that at 0 even
+        # when it skipped tests, so a run where every test skipped would report 0 and pass — the
+        # very thing this step is here to catch.
+        $skipped = [int]$counters.total - [int]$counters.executed
+        Write-Output "Skipped: $skipped of $($counters.total)"
+        if ($skipped -gt 1) {
+            Write-Error "Expected at most 1 skipped test (the opt-in snapshot regeneration), got $skipped. Check that redis-cli and the Redis container are both usable."
+            exit 1
+        }
