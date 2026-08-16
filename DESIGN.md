@@ -568,6 +568,13 @@ redis-cli behaves the same for blocked commands).
   `CONNECT host port`, repeat prefix `5 INCR x`.
 - **Per-command suffixes** (parsed by `InputParser`, never sent to server — see §9.3):
   `... | <codec-chain>` and `... > <file>`.
+- **Startup hint** (deviation; redis-cli prints nothing before its banner): a dimmed block above
+  the `Connected to …` line showing `| <chain>`, `> <file>` and `:decode`, with the codec names
+  listed from `CodecRegistry` rather than hardcoded. The suffixes and the `:` commands are the
+  two features with no redis-cli equivalent, so nothing a user already knows leads them to try
+  either, and the completion list only offers a `:` command to someone who has already typed a
+  colon. Interactive only — `BatchRunner` drives `ExecuteLineAsync` directly and never sees it, so
+  a piped script's stdout stays payload-only.
 
 ### 8.2 PrettyPrompt callbacks
 

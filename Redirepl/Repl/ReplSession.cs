@@ -19,11 +19,19 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
     private static readonly ConsoleFormat PromptFormat = new(AnsiColor.BrightCyan);
     private static readonly ConsoleFormat StateFormat = new(AnsiColor.BrightBlack);
 
+    // Spelled out as bytes rather than written into a string literal: a raw ESC has ended up in
+    // a source file where the escape was meant, after which git treats the file as binary and it
+    // never shows a readable diff again (CLAUDE.md).
+    private static ReadOnlySpan<byte> DimOn => [0x1b, (byte)'[', (byte)'2', (byte)'m'];
+
+    private static ReadOnlySpan<byte> DimOff => [0x1b, (byte)'[', (byte)'0', (byte)'m'];
+
     private readonly RedireplOptions _options;
     private readonly OutputSink _sink;
     private readonly IRespVisitor _renderer;
     private readonly OutputFormat _format;
     private readonly ConnectionOptions _connectionOptions;
+    private readonly bool _colors;
 
     private RespConnection? _connection;
 
@@ -42,6 +50,7 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
         _options = options;
         _sink = sink;
         _format = format;
+        _colors = colors;
         _renderer = ReplyRenderer.Create(
             format, sink, colors, options.MultiBulkDelimiter, options.CommandDelimiter);
         _connectionOptions = options.Connection;
@@ -82,6 +91,7 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
         IConsole? console = null,
         string? historyFilePath = null)
     {
+        WriteStartupHint();
         await TryConnectAsync(announce: true, cancellationToken).ConfigureAwait(false);
 
         // PrettyPrompt's default key bindings: Enter commits the selected completion when the
@@ -646,6 +656,43 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
         WriteLine("");
     }
 
+    /// <summary>
+    /// The codec suffixes and the <c>:</c> commands are redirepl's own, so nothing in a redis-cli
+    /// habit leads anyone to try them, and the completion list only offers <c>:</c> commands to
+    /// someone who already typed a colon. This prints once, above the connection banner, and is
+    /// the only place they are advertised without being asked for.
+    /// </summary>
+    private void WriteStartupHint()
+    {
+        // Dimmed as one block rather than per line: this is chrome above the first prompt, and it
+        // should not compete with the replies underneath it.
+        if (_colors)
+        {
+            _sink.Write(DimOn);
+        }
+
+        WriteLine("");
+        WriteLine("  Type a Redis command, or :help. Suffix a command to decode its reply:");
+        WriteLine("");
+        WriteLine("    GET k | gzip,json      decode this reply");
+        WriteLine("    GET k | zstd > file    decode it, and write it to a file");
+        WriteLine("    :decode auto           decode every reply from now on");
+        WriteLine("");
+
+        // Listed from the registry, so a codec added later cannot be missing from the one place a
+        // user is told which names exist.
+        WriteLine(
+            $"  Codecs: {string.Join(' ', CodecRegistry.TransformNames)}" +
+            $", then {string.Join(' ', CodecRegistry.FormatterNames)}");
+        WriteLine("");
+
+        if (_colors)
+        {
+            _sink.Write(DimOff);
+            _sink.Flush();
+        }
+    }
+
     private void WriteRedireplHelp()
     {
         WriteLine("");
@@ -662,6 +709,12 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
             WriteLine($"    {meta.Usage,-19} {meta.Summary}");
         }
 
+        WriteLine("");
+        WriteLine("    GET k | gzip,json   decode this reply through a codec chain");
+        WriteLine("    GET k | zstd > f    decode it, and write it to a file");
+        WriteLine(
+            $"    codecs: {string.Join(' ', CodecRegistry.TransformNames)}" +
+            $", then {string.Join(' ', CodecRegistry.FormatterNames)}");
         WriteLine("");
         WriteLine("    5 INCR x            a leading count repeats the command");
         WriteLine("    F1                  open the current command's documentation");

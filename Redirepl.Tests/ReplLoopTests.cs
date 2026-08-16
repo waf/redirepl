@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Redirepl.Cli;
+using Redirepl.Codecs;
 using Redirepl.Rendering;
 using Redirepl.Repl;
 using Redirepl.Tests.Infrastructure;
@@ -42,15 +43,19 @@ public sealed class ReplLoopTests
         return (StripBanner(Encoding.UTF8.GetString(buffer.ToArray())), exitCode);
     }
 
-    /// <summary>Drops the "Connected to …" line so assertions can focus on rendered replies.</summary>
+    /// <summary>
+    /// Drops the startup hint and the "Connected to …" line so assertions can focus on rendered
+    /// replies. Everything up to and including that line is banner, not output.
+    /// </summary>
     private static string StripBanner(string output)
     {
-        if (!output.StartsWith("Connected to", StringComparison.Ordinal))
+        int connected = output.IndexOf("Connected to", StringComparison.Ordinal);
+        if (connected < 0)
         {
             return output;
         }
 
-        int newline = output.IndexOf('\n');
+        int newline = output.IndexOf('\n', connected);
         return newline < 0 ? "" : output[(newline + 1)..];
     }
 
@@ -60,6 +65,52 @@ public sealed class ReplLoopTests
     /// </summary>
     private static string StripAnsi(string output) =>
         Regex.Replace(output, "\u001b\\[[0-9;]*[A-Za-z]", "");
+
+    /// <summary>
+    /// Runs the loop and returns everything written, banner included.
+    /// </summary>
+    private static async Task<string> RunUnstrippedAsync(FakeConsole console)
+    {
+        var buffer = new MemoryStream();
+        var sink = new OutputSink(buffer);
+        await using var session = new ReplSession(Options(), sink, colors: false);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await session.RunAsync(timeout.Token, console, historyFilePath: null);
+
+        sink.Flush();
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
+
+    [RedisFact]
+    public async Task The_startup_hint_shows_the_codec_syntax_above_the_connection_banner()
+    {
+        string output = await RunUnstrippedAsync(new FakeConsole().PressCtrlD());
+
+        // The codec suffixes and the : commands have no redis-cli equivalent, so the startup hint
+        // is the only thing that offers them to someone who does not already know they exist.
+        Assert.Contains("GET k | gzip,json", output);
+        Assert.Contains(":decode auto", output);
+        Assert.Contains(":help", output);
+        Assert.True(
+            output.IndexOf("GET k | gzip,json", StringComparison.Ordinal) <
+            output.IndexOf("Connected to", StringComparison.Ordinal),
+            "The hint belongs above the connection banner, not after it.");
+    }
+
+    [RedisFact]
+    public async Task The_startup_hint_lists_every_registered_codec()
+    {
+        // Hardcoding the list would let a newly added codec go unmentioned in the one place a user
+        // is told which names a chain may use.
+        string output = await RunUnstrippedAsync(new FakeConsole().PressCtrlD());
+        string hint = output[..output.IndexOf("Connected to", StringComparison.Ordinal)];
+
+        foreach (string name in CodecRegistry.TransformNames.Concat(CodecRegistry.FormatterNames))
+        {
+            Assert.Contains(name, hint, StringComparison.Ordinal);
+        }
+    }
 
     [RedisFact]
     public async Task Typing_a_command_and_pressing_enter_runs_it()
