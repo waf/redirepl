@@ -77,7 +77,8 @@ internal static class StatRunner
         return ExitCodes.Ok;
     }
 
-    private static string FormatLine(string info, long requests, long delta)
+    /// <summary>Internal so the benchmarks can time it against a real INFO reply.</summary>
+    internal static string FormatLine(string info, long requests, long delta)
     {
         string keys = SumKeyspace(info).ToString(CultureInfo.InvariantCulture);
         string memory = BytesToHuman(Field(info, "used_memory") ?? 0);

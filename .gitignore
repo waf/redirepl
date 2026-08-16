@@ -18,6 +18,10 @@ coverage*.json
 coverage*.xml
 *.coverage
 
+## Benchmark output. Machine- and run-specific, so committing a number invites someone to
+## trust it later on different hardware. Quote results in a commit message instead.
+BenchmarkDotNet.Artifacts/
+
 ## Claude Code machine-local state
 .claude/scheduled_tasks.lock
 

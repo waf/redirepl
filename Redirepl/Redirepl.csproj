@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Redirepl.Tests" />
+    <InternalsVisibleTo Include="Redirepl.Benchmarks" />
   </ItemGroup>
 
   <ItemGroup>

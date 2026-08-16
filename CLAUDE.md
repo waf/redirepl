@@ -27,6 +27,32 @@ smoke-testing by hand or diffing against `redis-cli`. Note that `Redirepl.Tests`
 next to the test assembly; `RedireplProcess` uses that one, so a test run always exercises a freshly
 built binary.
 
+### Benchmarks
+
+```bash
+dotnet run -c Release --project Redirepl.Benchmarks                          # everything, ~20 min
+dotnet run -c Release --project Redirepl.Benchmarks -- --filter '*Escaping*'
+dotnet run -c Release --project Redirepl.Benchmarks -- --no-server           # skip Docker
+dotnet run -c Release --project Redirepl.Benchmarks -- --job dry --filter '*'  # ~30s, validates only
+```
+
+`--job dry` runs one iteration of everything. It measures nothing, but it catches a broken
+`[GlobalSetup]` or a harness bug in half a minute instead of twenty — run it after touching a
+benchmark, before running the real thing.
+
+The entry point starts one Testcontainers Redis and publishes its endpoint through the process
+environment, which BenchmarkDotNet's per-class child processes inherit. That is deliberately *not*
+done through the BenchmarkDotNet job: a `--job short` on the command line replaces the configured
+job and would take the endpoint with it.
+
+`MemoryDiagnoser` is on for everything, and for the REPL benchmarks the allocation column is the
+point — `ReplInputBenchmarks.Keystroke` is the honest unit, since PrettyPrompt runs all four
+callbacks per key press and each one re-tokenizes the line from scratch.
+
+Results land in `BenchmarkDotNet.Artifacts/results/`. They are gitignored: they are machine- and
+run-specific, so a committed number is a number someone will later trust wrongly. Quote them in a
+commit message with the machine, or not at all.
+
 The test project has `InternalsVisibleTo`, so `internal` types are directly testable — prefer that
 over widening visibility for a test.
 
