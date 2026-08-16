@@ -20,6 +20,13 @@ namespace Redirepl.Benchmarks;
 /// Output goes to <see cref="Stream.Null"/>, so what is measured is the escape loop rather than a
 /// growing buffer.
 /// </para>
+/// <para>
+/// <b>These payloads are ~200 KB and therefore cache-resident, which flatters all of them.</b> Read
+/// the rows against each other, not as absolute throughput: the no-escape row reports ~36 GB/s
+/// here, and the identical path over 4 MiB manages ~1.6 GB/s. That gap is L2 versus L3, not
+/// anything about escaping. <see cref="LargeValueBenchmarks"/> is where the out-of-cache numbers
+/// live.
+/// </para>
 /// </remarks>
 [MemoryDiagnoser]
 public class EscapingBenchmarks

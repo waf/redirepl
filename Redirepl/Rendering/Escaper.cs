@@ -44,6 +44,18 @@ internal static class Escaper
             // escaping at all. The scalar check in front of it is load-bearing: re-entering the
             // search once per byte of a run of escapes is ~20% *slower* than the old scalar loop
             // on binary payloads. Benchmarks/EscapingBenchmarks covers all three shapes.
+            //
+            // Past this point the cost is escape *density*, not the scan, and two obvious ways to
+            // attack that were measured and rejected — don't re-derive them:
+            //
+            //   - Fusing the literal run and the escape into one GetSpan, so each escape costs one
+            //     capacity check instead of two: 1.00-1.05x across densities from 0.4% to 50%.
+            //   - Probing 32 bytes scalar-ly before calling IndexOfAny, on the theory that its
+            //     per-call vector setup is wasted at short distances: slower at every density,
+            //     0.86x at 3%. The search is already efficient over short spans.
+            //
+            // What remains is the memcpy of each literal run and one branch per escape, which is
+            // the work itself.
             if (!TEscaper.NeedsEscape(payload[i]))
             {
                 int next = payload[i..].IndexOfAny(SpecialBytes<TEscaper>.Value);
