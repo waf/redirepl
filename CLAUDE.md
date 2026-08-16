@@ -247,6 +247,12 @@ than writing from memory, and re-verify with `dotnet-inspect` if unsure.
 `X509Certificate2.CreateFromPemFile` produces, with an error that mentions no certificate at all.
 See `TlsDuplexPipe.LoadClientCertificate`.
 
+The divergence runs the other way too, and only CI sees it: Windows' chain engine will treat a
+`CA:TRUE` certificate as an issuer even when its key usage omits `keyCertSign`, and OpenSSL will
+not. `TlsRespServer`'s certificate is its own trust root, so it needs that flag or every `--cacert`
+test passes on Windows and fails on Linux. When a TLS test fails on one platform only, suspect the
+certificate the fixture generates before the code under test.
+
 ## Conventions
 
 - **Comments explain why, not what.** The bar: would a reader wonder why this isn't the obvious

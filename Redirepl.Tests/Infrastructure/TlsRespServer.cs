@@ -92,8 +92,19 @@ public sealed class TlsRespServer : IAsyncDisposable
             new X500DistinguishedName("CN=redirepl-test"), key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
 
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+
+        // KeyCertSign is not decoration: this certificate is its own trust root, since the tests
+        // hand it to --cacert and then connect to the server presenting it. OpenSSL refuses to
+        // treat a CA certificate as an issuer unless its key usage allows certificate signing, so
+        // without this the chain build inside TlsDuplexPipe.ValidateAgainst fails and every
+        // --cacert test fails on Linux while passing on Windows, whose chain engine does not
+        // enforce it (CLAUDE.md, "Windows TLS is not Linux TLS").
         request.CertificateExtensions.Add(
-            new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
+            new X509KeyUsageExtension(
+                X509KeyUsageFlags.DigitalSignature
+                | X509KeyUsageFlags.KeyEncipherment
+                | X509KeyUsageFlags.KeyCertSign,
+                false));
         request.CertificateExtensions.Add(
             new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.1")], false));
 
