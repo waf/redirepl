@@ -36,9 +36,29 @@ public class ReplInputBenchmarks
         "ZADD leaderboard:global GT CH 1500 \"player one\" 1490 \"player two\" 1485 " +
         "\"player three\" 1470 \"player four\" 1455 \"player five\"";
 
+    /// <summary>
+    /// A leading repeat count shifts the command right by one, which is the only case where
+    /// <see cref="ParsedCommand.Arguments"/> has to build a new list rather than hand back the
+    /// token list it already has. Without this shape that benchmark measures nothing.
+    /// </summary>
+    private const string RepeatedLine = "100 ZADD leaderboard:global GT CH 1500 \"player one\" 1490 \"player two\"";
+
+    /// <summary>
+    /// Distinct lines of the same shape, cycled through by the callback benchmarks.
+    /// </summary>
+    /// <remarks>
+    /// Load-bearing. <see cref="RedireplPromptCallbacks"/> memoizes the tokens of the line it last
+    /// saw, and BenchmarkDotNet invokes a method thousands of times with the same arguments — so
+    /// handing it one fixed string would measure a permanent cache hit and report a saving that
+    /// does not exist. Rotating means every invocation is a line the memo has not seen, which is
+    /// what a key press actually is: one miss, then four hits across the callbacks.
+    /// </remarks>
+    private string[] _variants = [];
+    private int _next;
+
     private BenchmarkPromptCallbacks _callbacks = null!;
 
-    [Params("short", "typical", "long")]
+    [Params("short", "typical", "long", "repeat")]
     public string Line { get; set; } = "typical";
 
     private string Text { get; set; } = "";
@@ -50,10 +70,31 @@ public class ReplInputBenchmarks
         {
             "short" => ShortLine,
             "long" => LongLine,
+            "repeat" => RepeatedLine,
             _ => TypicalLine,
         };
 
+        // Same length and token count, different bytes, so rotating does not change the work.
+        _variants = [.. Enumerable.Range(0, 16).Select(i => Text.Replace('0', (char)('0' + (i % 10))))];
+
+        // A line shape with no '0' in it would produce sixteen identical variants and quietly turn
+        // these benchmarks back into a measurement of the memo hitting every time.
+        if (_variants.Distinct(StringComparer.Ordinal).Count() < 10)
+        {
+            throw new InvalidOperationException(
+                $"The '{Line}' line does not vary across rotations, so the callback benchmarks " +
+                "would measure a permanent cache hit. Give it some digits.");
+        }
+
         _callbacks = new BenchmarkPromptCallbacks(new BenchmarkReplContext());
+    }
+
+    /// <summary>The next unseen line, standing in for the text after one more key press.</summary>
+    private string NextLine()
+    {
+        string line = _variants[_next];
+        _next = (_next + 1) & 15;
+        return line;
     }
 
     [Benchmark(Description = "InputParser.Parse (per submitted line)")]
@@ -67,7 +108,7 @@ public class ReplInputBenchmarks
 
     [Benchmark(Description = "Highlight callback")]
     public async Task<IReadOnlyCollection<FormatSpan>> Highlight() =>
-        await _callbacks.HighlightAsync(Text);
+        await _callbacks.HighlightAsync(NextLine());
 
     /// <summary>
     /// Everything PrettyPrompt drives for one key press: highlight the line, work out the span a
@@ -77,12 +118,13 @@ public class ReplInputBenchmarks
     [Benchmark(Description = "Full keystroke (highlight + span + completions + overloads)")]
     public async Task<int> Keystroke()
     {
-        int caret = Text.Length;
+        string text = NextLine();
+        int caret = text.Length;
 
-        IReadOnlyCollection<FormatSpan> spans = await _callbacks.HighlightAsync(Text);
-        TextSpan span = await _callbacks.SpanToReplaceAsync(Text, caret);
-        IReadOnlyList<CompletionItem> completions = await _callbacks.CompletionsAsync(Text, caret, span);
-        (IReadOnlyList<OverloadItem> overloads, _) = await _callbacks.OverloadsAsync(Text, caret);
+        IReadOnlyCollection<FormatSpan> spans = await _callbacks.HighlightAsync(text);
+        TextSpan span = await _callbacks.SpanToReplaceAsync(text, caret);
+        IReadOnlyList<CompletionItem> completions = await _callbacks.CompletionsAsync(text, caret, span);
+        (IReadOnlyList<OverloadItem> overloads, _) = await _callbacks.OverloadsAsync(text, caret);
 
         return spans.Count + completions.Count + overloads.Count;
     }

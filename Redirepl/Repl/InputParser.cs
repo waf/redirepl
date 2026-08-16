@@ -379,8 +379,16 @@ public sealed record InputToken(byte[] Value, int Start, int Length, InputTokenK
 }
 
 /// <summary>The result of parsing one line of REPL input.</summary>
-public sealed record ParsedCommand
+/// <remarks>
+/// A class rather than a record, so <see cref="Arguments"/> can memoize. Record equality compares
+/// every instance field including private ones, which would make two identical commands unequal
+/// once one of them had been asked for its arguments — and nothing here wants value semantics
+/// anyway, since <see cref="Tokens"/> holds byte arrays that compare by reference.
+/// </remarks>
+public sealed class ParsedCommand
 {
+    private IReadOnlyList<InputToken>? _arguments;
+
     public static ParsedCommand Empty { get; } = new()
     {
         Repeat = 1,
@@ -411,8 +419,14 @@ public sealed record ParsedCommand
     public bool IsEmpty => Error is null && Tokens.Count - FirstArgumentIndex <= 0;
 
     /// <summary>The command and its arguments, with any repeat prefix removed.</summary>
+    /// <remarks>
+    /// ReplSession reads this several times per execution, and once per iteration of a repeat
+    /// count on top — so building the trimmed list every time meant <c>100 ZADD …</c> allocated a
+    /// few hundred of them. Without a repeat prefix there is nothing to trim and the token list is
+    /// handed straight back.
+    /// </remarks>
     public IReadOnlyList<InputToken> Arguments =>
-        FirstArgumentIndex == 0 ? Tokens : [.. Tokens.Skip(FirstArgumentIndex)];
+        _arguments ??= FirstArgumentIndex == 0 ? Tokens : [.. Tokens.Skip(FirstArgumentIndex)];
 
     /// <summary>The command name, upper-cased for metadata lookup; empty when there is none.</summary>
     public string CommandName =>

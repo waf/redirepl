@@ -52,10 +52,19 @@ internal readonly struct CaretContext
     public string? SubcommandName =>
         CommandIndex + 1 < Tokens.Count ? Tokens[CommandIndex + 1].Text.ToUpperInvariant() : null;
 
-    public static CaretContext Create(string text, int caret)
-    {
-        IReadOnlyList<InputToken> tokens = InputParser.TokenizeForEditing(text);
+    public static CaretContext Create(string text, int caret) =>
+        Create(InputParser.TokenizeForEditing(text), caret);
 
+    /// <summary>
+    /// Locates the caret in a line that has already been tokenized.
+    /// </summary>
+    /// <remarks>
+    /// PrettyPrompt fires four callbacks for a single key press and they need the same context, so
+    /// the tokens are passed in rather than recomputed — see
+    /// <see cref="RedireplPromptCallbacks"/>, which memoizes them for the line being typed.
+    /// </remarks>
+    public static CaretContext Create(IReadOnlyList<InputToken> tokens, int caret)
+    {
         int index = tokens.Count;
         int start = caret;
         int length = 0;

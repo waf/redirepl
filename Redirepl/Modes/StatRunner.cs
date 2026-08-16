@@ -124,6 +124,25 @@ internal static class StatRunner
     /// Reads a numeric <c>INFO</c> field. The separator is skipped rather than matched, because it
     /// is <c>:</c> for a top-level field and <c>=</c> inside a keyspace line.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <b>The substring search is deliberate, and load-bearing.</b> This is redis-cli's own
+    /// <c>getLongInfoField</c>, which is a <c>strstr</c>, and two of the names it is called with do
+    /// not exist as fields at all:
+    /// </para>
+    /// <list type="bullet">
+    /// <item><c>bgsave_in_progress</c> — a real <c>INFO</c> has only <c>rdb_bgsave_in_progress</c>,
+    /// which this matches inside;</item>
+    /// <item><c>loading</c> — matches <c>loading:0</c> only because it is emitted one line before
+    /// <c>async_loading:0</c>.</item>
+    /// </list>
+    /// <para>
+    /// Both were read out of redis-cli 8.10.0's own format strings. An "obvious" rewrite to an
+    /// exact per-line lookup would make the SAVE indicator permanently off, so it would be a silent
+    /// deviation rather than a fix. It is also not worth doing for speed: a whole <c>--stat</c> line
+    /// costs ~8 µs against a real INFO, once per interval.
+    /// </para>
+    /// </remarks>
     private static long? Field(string info, string name)
     {
         int index = info.IndexOf(name, StringComparison.Ordinal);

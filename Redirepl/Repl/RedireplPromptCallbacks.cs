@@ -36,11 +36,41 @@ public class RedireplPromptCallbacks : PromptCallbacks
 
     private readonly IReplContext _context;
 
+    /// <summary>The most recently tokenized line; see <see cref="Caret"/>.</summary>
+    private TokenizedLine? _lastLine;
+
     public RedireplPromptCallbacks(IReplContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         _context = context;
     }
+
+    /// <summary>
+    /// Locates the caret, reusing the tokens from the last call when the line has not changed.
+    /// </summary>
+    /// <remarks>
+    /// PrettyPrompt fires four callbacks for one key press — highlight, span-to-replace,
+    /// completions, overloads — and highlight needs a context of its own on top, so the same line
+    /// used to be tokenized five times per keystroke. Tokenizing allocates a list and an array per
+    /// token, which made typing the single largest source of garbage in the process.
+    /// <para>
+    /// The cache is one entry and is only ever replaced wholesale, so a concurrent call can at
+    /// worst recompute; there is nothing to corrupt.
+    /// </para>
+    /// </remarks>
+    private CaretContext Caret(string text, int caret)
+    {
+        TokenizedLine? line = _lastLine;
+        if (line is null || !string.Equals(line.Text, text, StringComparison.Ordinal))
+        {
+            line = new TokenizedLine(text, InputParser.TokenizeForEditing(text));
+            _lastLine = line;
+        }
+
+        return CaretContext.Create(line.Tokens, caret);
+    }
+
+    private sealed record TokenizedLine(string Text, IReadOnlyList<InputToken> Tokens);
 
     /// <summary>
     /// The span a completion replaces. Redis keys routinely contain <c>:</c>, <c>-</c> and
@@ -51,7 +81,7 @@ public class RedireplPromptCallbacks : PromptCallbacks
         int caret,
         CancellationToken cancellationToken)
     {
-        CaretContext context = CaretContext.Create(text, caret);
+        CaretContext context = Caret(text, caret);
         return Task.FromResult(new TextSpan(context.Start, context.Length));
     }
 
@@ -61,7 +91,7 @@ public class RedireplPromptCallbacks : PromptCallbacks
         TextSpan spanToBeReplaced,
         CancellationToken cancellationToken)
     {
-        CaretContext context = CaretContext.Create(text, caret);
+        CaretContext context = Caret(text, caret);
         string prefix = context.Current?.Text ?? "";
 
         return Task.FromResult(context.ArgumentIndex switch
@@ -199,7 +229,7 @@ public class RedireplPromptCallbacks : PromptCallbacks
             return Task.FromResult<(IReadOnlyList<OverloadItem>, int)>(([], 0));
         }
 
-        CaretContext context = CaretContext.Create(text, caret);
+        CaretContext context = Caret(text, caret);
         CommandInfo? command = context.ResolveCommand(_context.Commands);
         if (command is null)
         {
@@ -232,14 +262,15 @@ public class RedireplPromptCallbacks : PromptCallbacks
         string text,
         CancellationToken cancellationToken)
     {
-        var spans = new List<FormatSpan>();
-        IReadOnlyList<InputToken> tokens = InputParser.TokenizeForEditing(text);
+        CaretContext context = Caret(text, text.Length);
+        IReadOnlyList<InputToken> tokens = context.Tokens;
+
+        var spans = new List<FormatSpan>(tokens.Count);
         if (tokens.Count == 0)
         {
             return Task.FromResult<IReadOnlyCollection<FormatSpan>>(spans);
         }
 
-        CaretContext context = CaretContext.Create(text, text.Length);
         CommandInfo? command = context.ResolveCommand(_context.Commands);
 
         for (int i = 0; i < tokens.Count; i++)
@@ -349,7 +380,7 @@ public class RedireplPromptCallbacks : PromptCallbacks
 
     private Task<KeyPressCallbackResult?> OpenDocumentationAsync(string text, int caret, CancellationToken cancellationToken)
     {
-        CaretContext context = CaretContext.Create(text, caret);
+        CaretContext context = Caret(text, caret);
         CommandInfo? command = context.ResolveCommand(_context.Commands);
         if (command is not null)
         {

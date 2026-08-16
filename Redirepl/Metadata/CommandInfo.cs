@@ -8,6 +8,7 @@ namespace Redirepl.Metadata;
 public sealed class CommandInfo
 {
     private string? _syntax;
+    private string? _displayName;
     private IReadOnlyList<string>? _tokens;
 
     /// <summary>
@@ -30,8 +31,11 @@ public sealed class CommandInfo
     /// <summary>True for containers such as <c>CLIENT</c> that only exist to hold subcommands.</summary>
     public bool IsContainer => Subcommands.Count > 0;
 
-    /// <summary>The name as a user types it, with the pipe replaced by a space.</summary>
-    public string DisplayName => Name.Replace('|', ' ');
+    /// <summary>
+    /// The name as a user types it, with the pipe replaced by a space. Cached, because completion
+    /// reads it once per candidate token while building the pane.
+    /// </summary>
+    public string DisplayName => _displayName ??= Name.Replace('|', ' ');
 
     /// <summary>For a subcommand, the container's name; otherwise null.</summary>
     public string? ParentName

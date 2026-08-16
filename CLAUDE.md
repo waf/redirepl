@@ -47,7 +47,14 @@ job and would take the endpoint with it.
 
 `MemoryDiagnoser` is on for everything, and for the REPL benchmarks the allocation column is the
 point — `ReplInputBenchmarks.Keystroke` is the honest unit, since PrettyPrompt runs all four
-callbacks per key press and each one re-tokenizes the line from scratch.
+callbacks for a single key press.
+
+**Watch for benchmarks that measure a cache instead of the work.** `RedireplPromptCallbacks`
+memoizes the tokens of the line it last saw, and BenchmarkDotNet invokes a method thousands of
+times with the same arguments — so a fixed input string measures a permanent cache hit. That
+overstated the tokenization memo's saving as ~74% until the benchmark was changed to rotate through
+distinct lines; the real figure is ~50%. `ReplInputBenchmarks` throws from `[GlobalSetup]` if its
+rotation stops producing distinct lines, so the trap cannot come back silently.
 
 Results land in `BenchmarkDotNet.Artifacts/results/`. They are gitignored: they are machine- and
 run-specific, so a committed number is a number someone will later trust wrongly. Quote them in a
