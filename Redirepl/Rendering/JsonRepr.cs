@@ -47,50 +47,8 @@ internal static class JsonRepr
     }
 
     /// <summary>Plain JSON string escaping, over raw payload bytes.</summary>
-    private static void WriteEscaped(OutputSink sink, ReadOnlySpan<byte> payload)
-    {
-        int literalStart = 0;
-        for (int i = 0; i < payload.Length; i++)
-        {
-            byte b = payload[i];
-            ReadOnlySpan<byte> escape = b switch
-            {
-                (byte)'"' => "\\\""u8,
-                (byte)'\\' => "\\\\"u8,
-                (byte)'\b' => "\\b"u8,
-                (byte)'\f' => "\\f"u8,
-                (byte)'\n' => "\\n"u8,
-                (byte)'\r' => "\\r"u8,
-                (byte)'\t' => "\\t"u8,
-                _ => default,
-            };
-
-            if (escape.IsEmpty && b >= 0x20)
-            {
-                continue;
-            }
-
-            if (i > literalStart)
-            {
-                sink.Write(payload[literalStart..i]);
-            }
-
-            literalStart = i + 1;
-
-            if (!escape.IsEmpty)
-            {
-                sink.Write(escape);
-                continue;
-            }
-
-            WriteUnicodeEscape(sink, b);
-        }
-
-        if (literalStart < payload.Length)
-        {
-            sink.Write(payload[literalStart..]);
-        }
-    }
+    private static void WriteEscaped(OutputSink sink, ReadOnlySpan<byte> payload) =>
+        Escaper.Write<JsonEscaper>(sink, payload);
 
     /// <summary>
     /// <c>--quoted-json</c>: the <c>sdscatrepr</c> escape of <see cref="RedisRepr"/>, then JSON
@@ -102,15 +60,55 @@ internal static class JsonRepr
     /// backslash that <c>sdscatrepr</c> emits in front of a quote but not the quote itself, so a
     /// value containing <c>"</c> ends its JSON string early and the document does not parse.
     /// </remarks>
-    private static void WriteReprEscaped(OutputSink sink, ReadOnlySpan<byte> payload)
-    {
-        int literalStart = 0;
-        for (int i = 0; i < payload.Length; i++)
-        {
-            byte b = payload[i];
+    private static void WriteReprEscaped(OutputSink sink, ReadOnlySpan<byte> payload) =>
+        Escaper.Write<JsonReprEscaper>(sink, payload);
 
+    private readonly struct JsonEscaper : IByteEscaper
+    {
+        // No upper bound: bytes above 0x7f are copied through raw, which is exactly why
+        // --quoted-json exists (see the type remarks).
+        public static bool NeedsEscape(byte value) => value is < 0x20 or (byte)'"' or (byte)'\\';
+
+        public static void WriteEscape(OutputSink sink, byte value)
+        {
+            ReadOnlySpan<byte> escape = value switch
+            {
+                (byte)'"' => "\\\""u8,
+                (byte)'\\' => "\\\\"u8,
+                (byte)'\b' => "\\b"u8,
+                (byte)'\f' => "\\f"u8,
+                (byte)'\n' => "\\n"u8,
+                (byte)'\r' => "\\r"u8,
+                (byte)'\t' => "\\t"u8,
+                _ => default,
+            };
+
+            if (!escape.IsEmpty)
+            {
+                sink.Write(escape);
+                return;
+            }
+
+            Span<byte> unicode = sink.GetSpan(6);
+            unicode[0] = (byte)'\\';
+            unicode[1] = (byte)'u';
+            unicode[2] = (byte)'0';
+            unicode[3] = (byte)'0';
+            unicode[4] = HexDigits[value >> 4];
+            unicode[5] = HexDigits[value & 0x0f];
+            sink.Advance(6);
+        }
+    }
+
+    private readonly struct JsonReprEscaper : IByteEscaper
+    {
+        public static bool NeedsEscape(byte value) =>
+            value is < 0x20 or > 0x7e or (byte)'"' or (byte)'\\';
+
+        public static void WriteEscape(OutputSink sink, byte value)
+        {
             // Left column: what sdscatrepr produces. Right column: that text, JSON-escaped.
-            ReadOnlySpan<byte> escape = b switch
+            ReadOnlySpan<byte> escape = value switch
             {
                 (byte)'\\' => "\\\\\\\\"u8,  // \\   -> \\\\
                 (byte)'"' => "\\\\\\\""u8,   // \"   -> \\\"
@@ -122,22 +120,10 @@ internal static class JsonRepr
                 _ => default,
             };
 
-            if (escape.IsEmpty && b is >= 0x20 and < 0x7f)
-            {
-                continue;
-            }
-
-            if (i > literalStart)
-            {
-                sink.Write(payload[literalStart..i]);
-            }
-
-            literalStart = i + 1;
-
             if (!escape.IsEmpty)
             {
                 sink.Write(escape);
-                continue;
+                return;
             }
 
             // \xhh -> \\xhh
@@ -145,27 +131,10 @@ internal static class JsonRepr
             hex[0] = (byte)'\\';
             hex[1] = (byte)'\\';
             hex[2] = (byte)'x';
-            hex[3] = HexDigits[b >> 4];
-            hex[4] = HexDigits[b & 0x0f];
+            hex[3] = HexDigits[value >> 4];
+            hex[4] = HexDigits[value & 0x0f];
             sink.Advance(5);
         }
-
-        if (literalStart < payload.Length)
-        {
-            sink.Write(payload[literalStart..]);
-        }
-    }
-
-    private static void WriteUnicodeEscape(OutputSink sink, byte value)
-    {
-        Span<byte> escape = sink.GetSpan(6);
-        escape[0] = (byte)'\\';
-        escape[1] = (byte)'u';
-        escape[2] = (byte)'0';
-        escape[3] = (byte)'0';
-        escape[4] = HexDigits[value >> 4];
-        escape[5] = HexDigits[value & 0x0f];
-        sink.Advance(6);
     }
 
     /// <summary>

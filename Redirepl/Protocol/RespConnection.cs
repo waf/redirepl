@@ -329,42 +329,22 @@ public sealed class RespConnection : IAsyncDisposable
     /// <summary>Consumes a reply and throws it away — used for pushes when <c>--show-pushes no</c>.</summary>
     private sealed class NullVisitor : IRespVisitor
     {
-        public void OnReplyStart()
-        {
-        }
+        public void OnReplyStart() { }
 
-        public void OnReplyEnd()
-        {
-        }
+        public void OnReplyEnd() { }
 
-        public void OnScalar(in RespScalar value)
-        {
-        }
+        public void OnScalar(in RespScalar value) { }
 
-        public void OnAggregateStart(RespType type, long count)
-        {
-        }
+        public void OnAggregateStart(RespType type, long count) { }
 
-        public void OnAggregateEnd(RespType type)
-        {
-        }
+        public void OnAggregateEnd(RespType type) { }
 
-        public async ValueTask OnStreamedStringAsync(
+        public ValueTask OnStreamedStringAsync(
             RespType type,
             long length,
             ReadOnlyMemory<byte> verbatimEncoding,
             PipeReader body,
             CancellationToken cancellationToken)
-        {
-            while (true)
-            {
-                ReadResult result = await body.ReadAsync(cancellationToken).ConfigureAwait(false);
-                body.AdvanceTo(result.Buffer.End);
-                if (result.IsCompleted)
-                {
-                    return;
-                }
-            }
-        }
+            => new(body.CopyToAsync(Stream.Null, cancellationToken));
     }
 }

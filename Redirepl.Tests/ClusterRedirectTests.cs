@@ -156,9 +156,12 @@ public sealed class ClusterRedirectTests
 
     private static RedireplOptions Options(StubRespServer server) => new()
     {
-        Host = "127.0.0.1",
-        Port = server.Port,
-        ConnectTimeout = 5,
+        Connection =
+        {
+            Host = "127.0.0.1",
+            Port = server.Port,
+            ConnectTimeout = 5,
+        },
     };
 
     private static string[] Args(StubRespServer server, params string[] args) =>

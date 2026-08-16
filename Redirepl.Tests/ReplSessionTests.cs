@@ -16,10 +16,13 @@ public sealed class ReplSessionTests
 {
     private static RedireplOptions Options() => new()
     {
-        Host = RedisAvailability.Host,
-        Port = RedisAvailability.Port,
-        Database = RedisAvailability.Database,
-        ConnectTimeout = 5,
+        Connection =
+        {
+            Host = RedisAvailability.Host,
+            Port = RedisAvailability.Port,
+            Database = RedisAvailability.Database,
+            ConnectTimeout = 5,
+        },
     };
 
     private static async Task<(string Output, bool Continue, ReplSession Session)> RunAsync(params string[] lines)
@@ -260,8 +263,8 @@ public sealed class ReplSessionTests
         var buffer = new MemoryStream();
         var sink = new OutputSink(buffer);
         RedireplOptions options = Options();
-        options.Port = 1;
-        options.ConnectTimeout = 2;
+        options.Connection.Port = 1;
+        options.Connection.ConnectTimeout = 2;
 
         await using var session = new ReplSession(options, sink, colors: false);
         bool keepGoing = await session.ExecuteLineAsync("PING", CancellationToken.None);

@@ -51,7 +51,7 @@ internal static class BigKeysRunner
         bool memkeys = options.Mode == RedireplMode.MemKeys;
 
         await using RespConnection connection = await RespConnection
-            .ConnectAsync(options.ToConnectionOptions(), cancellationToken)
+            .ConnectAsync(options.Connection, cancellationToken)
             .ConfigureAwait(false);
 
         long totalKeys = await DatabaseSizeAsync(connection, cancellationToken).ConfigureAwait(false);

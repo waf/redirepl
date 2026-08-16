@@ -70,23 +70,17 @@ public static class RespTypeExtensions
 
     public static bool IsError(this RespType type) => type is RespType.SimpleError or RespType.BulkError;
 
-    public static byte WireByte(this RespType type) => type switch
-    {
-        RespType.SimpleString => (byte)'+',
-        RespType.SimpleError => (byte)'-',
-        RespType.Integer => (byte)':',
-        RespType.BulkString => (byte)'$',
-        RespType.Array => (byte)'*',
-        RespType.Null => (byte)'_',
-        RespType.Boolean => (byte)'#',
-        RespType.Double => (byte)',',
-        RespType.BigNumber => (byte)'(',
-        RespType.BulkError => (byte)'!',
-        RespType.VerbatimString => (byte)'=',
-        RespType.Map => (byte)'%',
-        RespType.Attribute => (byte)'|',
-        RespType.Set => (byte)'~',
-        RespType.Push => (byte)'>',
-        _ => throw new ArgumentOutOfRangeException(nameof(type)),
-    };
+    /// <summary>
+    /// The wire byte of every <see cref="RespType"/>, in enum order.
+    /// </summary>
+    /// <remarks>
+    /// One table rather than a switch in each direction: the byte-to-type and type-to-byte mappings
+    /// are inverses that a pair of switches can only keep in sync by hand.
+    /// <c>A_wire_byte_round_trips_through_its_RespType</c> pins the correspondence.
+    /// </remarks>
+    internal static ReadOnlySpan<byte> WireBytes => "+-:$*_#,(!=%|~>"u8;
+
+    public static byte WireByte(this RespType type) => (uint)type < (uint)WireBytes.Length
+        ? WireBytes[(int)type]
+        : throw new ArgumentOutOfRangeException(nameof(type));
 }

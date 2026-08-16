@@ -134,14 +134,19 @@ Redirepl/
   Program.cs                  – entry: parse args → pick mode (one-shot | repl | special mode)
   Cli/
     RedireplCommandLine.cs       – redis-cli-compatible flag parser (see §6; "CommandLineOptions"
-    RedireplOptions.cs             collides with System.CommandLine type names)
+    RedireplOptions.cs             collides with System.CommandLine type names). Holds a
+                                   ConnectionOptions rather than mirroring its seventeen settings,
+                                   and holds the live instance, since -c rewrites host/port on a
+                                   cluster redirect.
     ExitCodes.cs
   Protocol/                   – the RESP3 layer (no dependencies upward)
     RespConnection.cs         – socket + optional SslStream + PipeReader/PipeWriter, HELLO
     RespWriter.cs             – command → array-of-bulk-strings framing
     RespReader.cs             – incremental RESP2/RESP3 parser (SequenceReader<byte>)
     RespValue.cs              – parsed reply model (see §5)
-    RespType.cs               – enum of all wire types
+    RespType.cs               – enum of all wire types; one u8 table drives both directions of
+                                the byte↔type mapping
+    FrameStack.cs             – the open-aggregate stack the parser and every renderer needs
   Metadata/
     CommandDocs.cs            – COMMAND DOCS reply → CommandInfo model
     EmbeddedCommands.cs       – generated fallback table from redis src/commands/*.json
@@ -153,8 +158,12 @@ Redirepl/
   Rendering/
     IReplyRenderer.cs         – streaming renderer interface
     TtyRenderer.cs            – redis-cli "human" format (see §7.1)
-    RawRenderer.cs            – --raw
-    CsvRenderer.cs / JsonRenderer.cs
+    AttributeSkippingRenderer.cs – element/attribute bookkeeping shared by the three
+    RawRenderer.cs                 machine-readable formats below, so the "an attribute must not
+    CsvRenderer.cs                 consume an element slot" rule exists once rather than three times
+    JsonRenderer.cs
+    Escaper.cs                – the one escape loop behind RedisRepr and JsonRepr; the scan for the
+                                next byte needing escaping is a vectorised IndexOfAny
     OutputSink.cs             – stdout or file; IBufferWriter<byte>-based, UTF-8 direct
   Repl/
     ReplSession.cs            – prompt loop, connection state, mode switches

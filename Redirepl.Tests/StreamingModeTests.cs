@@ -167,10 +167,13 @@ public sealed class StreamingModeTests(RedisFixture redis)
 
     private static RedireplOptions Options() => new()
     {
-        Host = RedisAvailability.Host,
-        Port = RedisAvailability.Port,
-        Database = RedisAvailability.Database,
-        ConnectTimeout = 5,
+        Connection =
+        {
+            Host = RedisAvailability.Host,
+            Port = RedisAvailability.Port,
+            Database = RedisAvailability.Database,
+            ConnectTimeout = 5,
+        },
     };
 
     private static async Task<string?> ReadUntilAsync(RedireplStream stream, Func<string, bool> predicate)

@@ -22,9 +22,7 @@ public sealed class ErrorStreamRenderer : IRespVisitor
         _stderr = stderr;
     }
 
-    public void OnReplyStart()
-    {
-    }
+    public void OnReplyStart() { }
 
     public void OnReplyEnd() => _stderr.Flush();
 
@@ -34,13 +32,9 @@ public sealed class ErrorStreamRenderer : IRespVisitor
         _stderr.WriteByte((byte)'\n');
     }
 
-    public void OnAggregateStart(RespType type, long count)
-    {
-    }
+    public void OnAggregateStart(RespType type, long count) { }
 
-    public void OnAggregateEnd(RespType type)
-    {
-    }
+    public void OnAggregateEnd(RespType type) { }
 
     public async ValueTask OnStreamedStringAsync(
         RespType type,

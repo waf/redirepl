@@ -211,8 +211,8 @@ public sealed class TlsTests
     [Fact]
     public void A_rediss_uri_implies_tls()
     {
-        Assert.True(Bind(["-u", "rediss://localhost:6380/2", "PING"]).UseTls);
-        Assert.False(Bind(["-u", "redis://localhost:6380/2", "PING"]).UseTls);
+        Assert.True(Bind(["-u", "rediss://localhost:6380/2", "PING"]).Connection.UseTls);
+        Assert.False(Bind(["-u", "redis://localhost:6380/2", "PING"]).Connection.UseTls);
     }
 
     [Theory]
@@ -223,8 +223,8 @@ public sealed class TlsTests
     {
         string[] args = value is null ? [flag, "PING"] : [flag, value, "PING"];
 
-        Assert.True(Bind(args).UseTls);
-        Assert.False(Bind(["PING"]).UseTls);
+        Assert.True(Bind(args).Connection.UseTls);
+        Assert.False(Bind(["PING"]).Connection.UseTls);
     }
 
     [Fact]

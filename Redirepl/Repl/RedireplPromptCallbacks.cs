@@ -176,26 +176,10 @@ public class RedireplPromptCallbacks : PromptCallbacks
             builder.Append(command.Summary);
         }
 
-        var facts = new List<string>();
-        if (command.Since is { Length: > 0 })
-        {
-            facts.Add($"since {command.Since}");
-        }
-
-        if (command.Group is { Length: > 0 })
-        {
-            facts.Add($"group {command.Group}");
-        }
-
-        if (command.Complexity is { Length: > 0 })
-        {
-            facts.Add($"complexity {command.Complexity}");
-        }
-
-        if (facts.Count > 0)
+        if (command.DescribeFacts(" ", " · ") is { Length: > 0 } facts)
         {
             builder.Append("\n\n");
-            builder.Append(new FormattedString(string.Join(" · ", facts), Dim));
+            builder.Append(new FormattedString(facts, Dim));
         }
 
         return builder.ToFormattedString();

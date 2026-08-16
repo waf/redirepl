@@ -58,9 +58,6 @@ public sealed class CommandArgument
         return text.ToString();
     }
 
-    /// <summary>True when this node contributes nothing but a keyword.</summary>
-    public bool IsToken => Type == CommandArgumentType.PureToken;
-
     /// <param name="asAlternative">
     /// True when this node is one branch of a choice. Alternatives already sit inside their
     /// parent's brackets, so they must not add their own <c>[ ]</c> — but a nested choice still
@@ -171,7 +168,6 @@ public sealed class CommandArgument
                 return;
         }
     }
-
 }
 
 public enum CommandArgumentType

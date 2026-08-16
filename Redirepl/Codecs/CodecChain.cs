@@ -78,7 +78,6 @@ public sealed class CodecChain
 
         var transforms = new List<ICodec>();
         CodecFormatter formatter = CodecFormatter.Raw;
-        bool hasFormatter = false;
 
         for (int i = 0; i < parts.Length; i++)
         {
@@ -91,7 +90,6 @@ public sealed class CodecChain
             if (isLast && TryParseFormatter(name, out CodecFormatter parsed))
             {
                 formatter = parsed;
-                hasFormatter = true;
                 continue;
             }
 
@@ -108,28 +106,12 @@ public sealed class CodecChain
             return false;
         }
 
-        _ = hasFormatter;
         chain = new CodecChain(spec, transforms, formatter, isAuto: false);
         return true;
     }
 
     public static CodecChain Parse(string spec) =>
         TryParse(spec, out CodecChain chain, out string error) ? chain : throw new FormatException(error);
-
-    /// <summary>
-    /// True when every comma-separated segment names a codec, which is how the REPL tells a
-    /// trailing <c>| gzip,json</c> from an ordinary <c>|</c> argument (DESIGN.md §9.3).
-    /// </summary>
-    public static bool LooksLikeChain(string spec)
-    {
-        if (string.IsNullOrWhiteSpace(spec))
-        {
-            return false;
-        }
-
-        string[] parts = spec.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length > 0 && parts.All(CodecRegistry.IsKnownName);
-    }
 
     private static bool TryParseFormatter(string name, out CodecFormatter formatter)
     {

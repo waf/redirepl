@@ -29,8 +29,7 @@ public sealed class RespReader
     private const int MaxNumericLineLength = 32;
 
     private readonly PipeReader _input;
-    private Frame[] _stack = new Frame[16];
-    private int _depth;
+    private FrameStack<Frame> _stack = new();
 
     // Set by ParseSync when it stops at a streamable body header.
     private RespType _bodyType;
@@ -57,7 +56,7 @@ public sealed class RespReader
     public async ValueTask<RespType> ReadReplyAsync(IRespVisitor visitor, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(visitor);
-        _depth = 0;
+        _stack.Clear();
         visitor.OnReplyStart();
 
         while (true)
@@ -329,7 +328,7 @@ public sealed class RespReader
                 long elements = type.IsPairs() ? count * 2 : count;
                 if (elements > 0)
                 {
-                    Push(type, elements);
+                    _stack.Push(new Frame { Type = type, Remaining = elements });
                     consumed = reader.Position;
                     continue;
                 }
@@ -366,7 +365,7 @@ public sealed class RespReader
     /// <returns>True when this completes the top-level reply.</returns>
     private bool CompleteValue(RespType type, IRespVisitor visitor, out RespType completedType)
     {
-        while (_depth > 0)
+        while (!_stack.IsEmpty)
         {
             // An attribute supplies information about the part of the reply that immediately
             // follows it, so it never fills a slot in the aggregate containing it — the RESP3
@@ -377,32 +376,20 @@ public sealed class RespReader
                 return false;
             }
 
-            ref Frame frame = ref _stack[_depth - 1];
-            if (--frame.Remaining > 0)
+            if (--_stack.Top.Remaining > 0)
             {
                 completedType = default;
                 return false;
             }
 
-            _depth--;
-            visitor.OnAggregateEnd(frame.Type);
-            type = frame.Type;
+            type = _stack.Pop().Type;
+            visitor.OnAggregateEnd(type);
         }
 
         completedType = type;
 
         // An attribute decorates the reply that follows it, so it is not a reply on its own.
         return type != RespType.Attribute;
-    }
-
-    private void Push(RespType type, long elements)
-    {
-        if (_depth == _stack.Length)
-        {
-            Array.Resize(ref _stack, _stack.Length * 2);
-        }
-
-        _stack[_depth++] = new Frame { Type = type, Remaining = elements };
     }
 
     private static bool TryReadLine(ref SequenceReader<byte> reader, out ReadOnlySequence<byte> line)
@@ -528,27 +515,15 @@ public sealed class RespReader
         throw new RespProtocolException("A boolean ('#') frame must be '#t' or '#f'.");
     }
 
-    internal static RespType MapPrefix(byte prefix) => prefix switch
+    internal static RespType MapPrefix(byte prefix)
     {
-        (byte)'+' => RespType.SimpleString,
-        (byte)'-' => RespType.SimpleError,
-        (byte)':' => RespType.Integer,
-        (byte)'$' => RespType.BulkString,
-        (byte)'*' => RespType.Array,
-        (byte)'_' => RespType.Null,
-        (byte)'#' => RespType.Boolean,
-        (byte)',' => RespType.Double,
-        (byte)'(' => RespType.BigNumber,
-        (byte)'!' => RespType.BulkError,
-        (byte)'=' => RespType.VerbatimString,
-        (byte)'%' => RespType.Map,
-        (byte)'|' => RespType.Attribute,
-        (byte)'~' => RespType.Set,
-        (byte)'>' => RespType.Push,
-        _ => throw new RespProtocolException(
-            $"Unknown RESP type byte 0x{prefix:x2}" +
-            (prefix is >= 0x20 and < 0x7f ? $" ('{(char)prefix}')." : ".")),
-    };
+        int type = RespTypeExtensions.WireBytes.IndexOf(prefix);
+        return type >= 0
+            ? (RespType)type
+            : throw new RespProtocolException(
+                $"Unknown RESP type byte 0x{prefix:x2}" +
+                (prefix is >= 0x20 and < 0x7f ? $" ('{(char)prefix}')." : "."));
+    }
 
     private enum ParseStatus
     {

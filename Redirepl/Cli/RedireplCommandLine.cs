@@ -102,59 +102,26 @@ internal sealed class RedireplCommandLine
         _port.DefaultValueFactory = _ => 6379;
         _repeat.DefaultValueFactory = _ => 1;
 
-        Root.Options.Add(_host);
-        Root.Options.Add(_port);
-        Root.Options.Add(_socket);
-        Root.Options.Add(_database);
-        Root.Options.Add(_password);
-        Root.Options.Add(_user);
-        Root.Options.Add(_pass);
-        Root.Options.Add(_askPass);
-        Root.Options.Add(_noAuthWarning);
-        Root.Options.Add(_uri);
-        Root.Options.Add(_clientName);
-        Root.Options.Add(_stdinLastArg);
-        Root.Options.Add(_stdinTag);
-        Root.Options.Add(_repeat);
-        Root.Options.Add(_interval);
-        Root.Options.Add(_raw);
-        Root.Options.Add(_noRaw);
-        Root.Options.Add(_json);
-        Root.Options.Add(_quotedJson);
-        Root.Options.Add(_csv);
-        Root.Options.Add(_multiBulkDelimiter);
-        Root.Options.Add(_commandDelimiter);
-        Root.Options.Add(_exitOnError);
-        Root.Options.Add(_connectTimeout);
-        Root.Options.Add(_showPushes);
-        Root.Options.Add(_decode);
-        Root.Options.Add(_encode);
-        Root.Options.Add(_outputFile);
-        Root.Options.Add(_resp2);
-        Root.Options.Add(_resp3);
-        Root.Options.Add(_tls);
-        Root.Options.Add(_sni);
-        Root.Options.Add(_caCert);
-        Root.Options.Add(_caCertDir);
-        Root.Options.Add(_insecure);
-        Root.Options.Add(_clientCert);
-        Root.Options.Add(_clientKey);
-        Root.Options.Add(_tlsCiphers);
-        Root.Options.Add(_tlsCipherSuites);
-        Root.Options.Add(_scan);
-        Root.Options.Add(_stat);
-        Root.Options.Add(_latency);
-        Root.Options.Add(_latencyHistory);
-        Root.Options.Add(_latencyDist);
-        Root.Options.Add(_mono);
-        Root.Options.Add(_latencyPercentiles);
-        Root.Options.Add(_cluster);
-        Root.Options.Add(_bigKeys);
-        Root.Options.Add(_memKeys);
-        Root.Options.Add(_memKeysSamples);
-        Root.Options.Add(_pattern);
-        Root.Options.Add(_quotedPattern);
-        Root.Options.Add(_count);
+        // Registration order is help order, so this list is the help layout: connection, then
+        // input, then output, then TLS, then the special modes.
+        foreach (Option option in (ReadOnlySpan<Option>)
+                 [
+                     _host, _port, _socket, _database, _password, _user, _pass, _askPass,
+                     _noAuthWarning, _uri, _clientName,
+                     _stdinLastArg, _stdinTag, _repeat, _interval,
+                     _raw, _noRaw, _json, _quotedJson, _csv, _multiBulkDelimiter, _commandDelimiter,
+                     _exitOnError, _connectTimeout, _showPushes, _decode, _encode, _outputFile,
+                     _resp2, _resp3,
+                     _tls, _sni, _caCert, _caCertDir, _insecure, _clientCert, _clientKey,
+                     _tlsCiphers, _tlsCipherSuites,
+                     _scan, _stat, _latency, _latencyHistory, _latencyDist, _mono,
+                     _latencyPercentiles, _cluster, _bigKeys, _memKeys, _memKeysSamples,
+                     _pattern, _quotedPattern, _count,
+                 ])
+        {
+            Root.Options.Add(option);
+        }
+
         Root.Arguments.Add(_command);
     }
 
@@ -216,21 +183,21 @@ internal sealed class RedireplCommandLine
         // Explicit flags win over anything the URI supplied.
         if (result.GetResult(_host) is { Implicit: false })
         {
-            options.Host = result.GetValue(_host)!;
+            options.Connection.Host = result.GetValue(_host)!;
         }
 
         if (result.GetResult(_port) is { Implicit: false })
         {
-            options.Port = result.GetValue(_port);
+            options.Connection.Port = result.GetValue(_port);
         }
 
         if (result.GetResult(_database) is not null)
         {
-            options.Database = result.GetValue(_database);
+            options.Connection.Database = result.GetValue(_database);
         }
 
-        options.UnixSocket = result.GetValue(_socket) ?? options.UnixSocket;
-        options.ClientName = result.GetValue(_clientName) ?? options.ClientName;
+        options.Connection.UnixSocket = result.GetValue(_socket) ?? options.Connection.UnixSocket;
+        options.Connection.ClientName = result.GetValue(_clientName) ?? options.Connection.ClientName;
 
         if (!TryBindTls(result, options, out error))
         {
@@ -239,13 +206,13 @@ internal sealed class RedireplCommandLine
 
         if ((result.GetValue(_password) ?? result.GetValue(_pass)) is { } password)
         {
-            options.Password = password;
+            options.Connection.Password = password;
             options.PasswordCameFromCommandLine = true;
         }
 
         if (result.GetValue(_user) is { } user)
         {
-            options.User = user;
+            options.Connection.User = user;
         }
 
         options.NoAuthWarning = result.GetValue(_noAuthWarning);
@@ -253,12 +220,12 @@ internal sealed class RedireplCommandLine
 
         if (result.GetValue(_askPass))
         {
-            options.Password = ReadPasswordFromConsole();
+            options.Connection.Password = ReadPasswordFromConsole();
             options.PasswordCameFromCommandLine = false;
         }
-        else if (options.Password is null)
+        else if (options.Connection.Password is null)
         {
-            options.Password =
+            options.Connection.Password =
                 Environment.GetEnvironmentVariable("REDIREPL_AUTH") ??
                 Environment.GetEnvironmentVariable("REDISCLI_AUTH");
         }
@@ -268,7 +235,7 @@ internal sealed class RedireplCommandLine
         options.Repeat = result.GetValue(_repeat);
         options.Interval = result.GetValue(_interval);
         options.ExitOnError = result.GetValue(_exitOnError);
-        options.ConnectTimeout = result.GetValue(_connectTimeout);
+        options.Connection.ConnectTimeout = result.GetValue(_connectTimeout);
         options.OutputFile = result.GetValue(_outputFile);
 
         if (result.GetValue(_decode) is { } decode)
@@ -405,25 +372,25 @@ internal sealed class RedireplCommandLine
     {
         error = "";
 
-        options.Sni = result.GetValue(_sni);
-        options.CaCertificateFile = result.GetValue(_caCert);
-        options.CaCertificateDirectory = result.GetValue(_caCertDir);
-        options.InsecureTls = result.GetValue(_insecure);
-        options.ClientCertificateFile = result.GetValue(_clientCert);
-        options.ClientKeyFile = result.GetValue(_clientKey);
-        options.TlsCiphers = result.GetValue(_tlsCiphers);
-        options.TlsCipherSuites = result.GetValue(_tlsCipherSuites);
+        options.Connection.Sni = result.GetValue(_sni);
+        options.Connection.CaCertificateFile = result.GetValue(_caCert);
+        options.Connection.CaCertificateDirectory = result.GetValue(_caCertDir);
+        options.Connection.InsecureTls = result.GetValue(_insecure);
+        options.Connection.ClientCertificateFile = result.GetValue(_clientCert);
+        options.Connection.ClientKeyFile = result.GetValue(_clientKey);
+        options.Connection.TlsCiphers = result.GetValue(_tlsCiphers);
+        options.Connection.TlsCipherSuites = result.GetValue(_tlsCipherSuites);
 
-        options.UseTls |= result.GetValue(_tls) ||
-                          options.Sni is not null ||
-                          options.CaCertificateFile is not null ||
-                          options.CaCertificateDirectory is not null ||
-                          options.InsecureTls ||
-                          options.ClientCertificateFile is not null ||
-                          options.TlsCiphers is not null ||
-                          options.TlsCipherSuites is not null;
+        options.Connection.UseTls |= result.GetValue(_tls) ||
+                          options.Connection.Sni is not null ||
+                          options.Connection.CaCertificateFile is not null ||
+                          options.Connection.CaCertificateDirectory is not null ||
+                          options.Connection.InsecureTls ||
+                          options.Connection.ClientCertificateFile is not null ||
+                          options.Connection.TlsCiphers is not null ||
+                          options.Connection.TlsCipherSuites is not null;
 
-        if (options.ClientKeyFile is not null && options.ClientCertificateFile is null)
+        if (options.Connection.ClientKeyFile is not null && options.Connection.ClientCertificateFile is null)
         {
             error = "--key needs --cert: a private key is only useful alongside the certificate it belongs to.";
             return false;
@@ -431,9 +398,9 @@ internal sealed class RedireplCommandLine
 
         foreach ((string flag, string? path) in new[]
                  {
-                     ("--cacert", options.CaCertificateFile),
-                     ("--cert", options.ClientCertificateFile),
-                     ("--key", options.ClientKeyFile),
+                     ("--cacert", options.Connection.CaCertificateFile),
+                     ("--cert", options.Connection.ClientCertificateFile),
+                     ("--key", options.Connection.ClientKeyFile),
                  })
         {
             if (path is not null && !File.Exists(path))
@@ -443,7 +410,7 @@ internal sealed class RedireplCommandLine
             }
         }
 
-        if (options.CaCertificateDirectory is { } directory && !Directory.Exists(directory))
+        if (options.Connection.CaCertificateDirectory is { } directory && !Directory.Exists(directory))
         {
             error = $"--cacertdir directory not found: {directory}";
             return false;
@@ -613,26 +580,16 @@ internal sealed class RedireplCommandLine
         return true;
     }
 
+    /// <summary>
+    /// The <c>yes|no</c> vocabulary of redis-cli's own flags. Deliberately not shared with the
+    /// REPL's <c>on|off</c> settings: merging the two would silently accept <c>--show-pushes on</c>,
+    /// which is a deviation from redis-cli that nothing asked for.
+    /// </summary>
     private static bool TryParseYesNo(string value, out bool result)
     {
-        switch (value.ToLowerInvariant())
-        {
-            case "yes":
-            case "y":
-            case "true":
-            case "1":
-                result = true;
-                return true;
-            case "no":
-            case "n":
-            case "false":
-            case "0":
-                result = false;
-                return true;
-            default:
-                result = false;
-                return false;
-        }
+        string normalized = value.ToLowerInvariant();
+        result = normalized is "yes" or "y" or "true" or "1";
+        return result || normalized is "no" or "n" or "false" or "0";
     }
 
     private static string ReadPasswordFromConsole()

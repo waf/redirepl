@@ -31,7 +31,7 @@ internal static class StatRunner
         using OutputSink sink = OutputTarget.CreateSink(options);
 
         await using RespConnection connection = await RespConnection
-            .ConnectAsync(options.ToConnectionOptions(), cancellationToken)
+            .ConnectAsync(options.Connection, cancellationToken)
             .ConfigureAwait(false);
 
         TimeSpan interval = TimeSpan.FromSeconds(options.Interval > 0 ? options.Interval : 1);

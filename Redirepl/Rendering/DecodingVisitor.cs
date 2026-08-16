@@ -31,9 +31,7 @@ public sealed class DecodingVisitor : IRespVisitor
     private readonly CodecChain _chain;
     private readonly TextWriter _diagnostics;
 
-    private RespType[] _types = new RespType[16];
-    private long[] _indexes = new long[16];
-    private int _depth;
+    private FrameStack<AggregateFrame> _stack = new();
 
     public DecodingVisitor(IRespVisitor inner, CodecChain chain, TextWriter diagnostics)
     {
@@ -48,7 +46,7 @@ public sealed class DecodingVisitor : IRespVisitor
 
     public void OnReplyStart()
     {
-        _depth = 0;
+        _stack.Clear();
         _inner.OnReplyStart();
     }
 
@@ -76,12 +74,12 @@ public sealed class DecodingVisitor : IRespVisitor
     public void OnAggregateStart(RespType type, long count)
     {
         _inner.OnAggregateStart(type, count);
-        Push(type);
+        _stack.Push(new AggregateFrame { Type = type });
     }
 
     public void OnAggregateEnd(RespType type)
     {
-        _depth--;
+        _stack.Pop();
         _inner.OnAggregateEnd(type);
 
         // An attribute does not occupy an element slot, so counting it would flip the key/value
@@ -207,26 +205,13 @@ public sealed class DecodingVisitor : IRespVisitor
 
     /// <summary>True when the next value is a map or attribute key, which is never decoded.</summary>
     private bool IsMapKey() =>
-        _depth > 0 && _types[_depth - 1].IsPairs() && (_indexes[_depth - 1] & 1) == 0;
-
-    private void Push(RespType type)
-    {
-        if (_depth == _types.Length)
-        {
-            Array.Resize(ref _types, _types.Length * 2);
-            Array.Resize(ref _indexes, _indexes.Length * 2);
-        }
-
-        _types[_depth] = type;
-        _indexes[_depth] = 0;
-        _depth++;
-    }
+        !_stack.IsEmpty && _stack.Top.Type.IsPairs() && (_stack.Top.Index & 1) == 0;
 
     private void AfterValue()
     {
-        if (_depth > 0)
+        if (!_stack.IsEmpty)
         {
-            _indexes[_depth - 1]++;
+            _stack.Top.Index++;
         }
     }
 }

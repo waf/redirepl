@@ -15,8 +15,8 @@ public sealed class CommandLineGrammarTests
     {
         RedireplOptions options = Bind("-h", "myhost", "-p", "6380", "GET", "key");
 
-        Assert.Equal("myhost", options.Host);
-        Assert.Equal(6380, options.Port);
+        Assert.Equal("myhost", options.Connection.Host);
+        Assert.Equal(6380, options.Connection.Port);
         Assert.Equal(["GET", "key"], options.Command);
     }
 
@@ -41,7 +41,7 @@ public sealed class CommandLineGrammarTests
         RedireplOptions options = Bind(args);
 
         Assert.Equal(expected, options.Command);
-        Assert.Equal(6379, options.Port);
+        Assert.Equal(6379, options.Connection.Port);
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class CommandLineGrammarTests
     {
         RedireplOptions options = Bind("-p", "6380", "--", "GET", "key");
 
-        Assert.Equal(6380, options.Port);
+        Assert.Equal(6380, options.Connection.Port);
         Assert.Equal(["GET", "key"], options.Command);
     }
 
@@ -117,11 +117,11 @@ public sealed class CommandLineGrammarTests
     {
         RedireplOptions options = Bind("-u", uri, "PING");
 
-        Assert.Equal(host, options.Host);
-        Assert.Equal(port, options.Port);
-        Assert.Equal(database, options.Database);
-        Assert.Equal(user, options.User);
-        Assert.Equal(password, options.Password);
+        Assert.Equal(host, options.Connection.Host);
+        Assert.Equal(port, options.Connection.Port);
+        Assert.Equal(database, options.Connection.Database);
+        Assert.Equal(user, options.Connection.User);
+        Assert.Equal(password, options.Connection.Password);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class CommandLineGrammarTests
     {
         RedireplOptions options = Bind("-u", "redis://user:p%40ss%3Aword@localhost", "PING");
 
-        Assert.Equal("p@ss:word", options.Password);
+        Assert.Equal("p@ss:word", options.Connection.Password);
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class CommandLineGrammarTests
     {
         RedireplOptions options = Bind("-u", "rediss://localhost", "PING");
 
-        Assert.True(options.UseTls);
+        Assert.True(options.Connection.UseTls);
     }
 
     [Fact]
@@ -155,8 +155,8 @@ public sealed class CommandLineGrammarTests
     {
         RedireplOptions options = Bind("-u", "redis://uri-host:1234", "-h", "flag-host", "PING");
 
-        Assert.Equal("flag-host", options.Host);
-        Assert.Equal(1234, options.Port);
+        Assert.Equal("flag-host", options.Connection.Host);
+        Assert.Equal(1234, options.Connection.Port);
     }
 
     [Fact]

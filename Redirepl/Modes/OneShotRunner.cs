@@ -40,7 +40,7 @@ internal static class OneShotRunner
             return ExitCodes.Usage;
         }
 
-        ConnectionOptions connectionOptions = options.ToConnectionOptions();
+        ConnectionOptions connectionOptions = options.Connection;
         RespConnection connection = await RespConnection
             .ConnectAsync(connectionOptions, cancellationToken)
             .ConfigureAwait(false);

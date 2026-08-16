@@ -34,43 +34,20 @@ public enum RedireplMode
 /// <summary>The resolved command line (DESIGN.md §6).</summary>
 public sealed class RedireplOptions
 {
-    public string Host { get; set; } = "127.0.0.1";
-
-    public int Port { get; set; } = 6379;
-
-    public string? UnixSocket { get; set; }
-
-    public int Database { get; set; }
-
-    public string? User { get; set; }
-
-    public string? Password { get; set; }
+    /// <summary>
+    /// Everything needed to reach and greet the server: host, port, socket, credentials, TLS.
+    /// </summary>
+    /// <remarks>
+    /// Held rather than mirrored, so the seventeen connection settings are declared once. It is
+    /// deliberately the live instance and not a copy: <c>-c</c> rewrites <see cref="ConnectionOptions.Host"/>
+    /// and <see cref="ConnectionOptions.Port"/> in place when a cluster redirects, and the REPL's
+    /// prompt reads them back to show which node it ended up on.
+    /// </remarks>
+    public ConnectionOptions Connection { get; } = new();
 
     public bool NoAuthWarning { get; set; }
 
     public bool PasswordCameFromCommandLine { get; set; }
-
-    public string? ClientName { get; set; }
-
-    public bool UseTls { get; set; }
-
-    public string? Sni { get; set; }
-
-    public string? CaCertificateFile { get; set; }
-
-    public string? CaCertificateDirectory { get; set; }
-
-    public bool InsecureTls { get; set; }
-
-    public string? ClientCertificateFile { get; set; }
-
-    public string? ClientKeyFile { get; set; }
-
-    public string? TlsCiphers { get; set; }
-
-    public string? TlsCipherSuites { get; set; }
-
-    public double ConnectTimeout { get; set; }
 
     /// <summary><c>-x</c>: read the last argument from stdin.</summary>
     public bool StdinLastArg { get; set; }
@@ -164,25 +141,4 @@ public sealed class RedireplOptions
     /// </summary>
     public OutputFormat ResolveFormat() =>
         Format ?? (OutputFile is not null || Console.IsOutputRedirected ? OutputFormat.Raw : OutputFormat.Tty);
-
-    public ConnectionOptions ToConnectionOptions() => new()
-    {
-        Host = Host,
-        Port = Port,
-        UnixSocket = UnixSocket,
-        Database = Database,
-        User = User,
-        Password = Password,
-        ClientName = ClientName,
-        ConnectTimeout = ConnectTimeout,
-        UseTls = UseTls,
-        Sni = Sni,
-        CaCertificateFile = CaCertificateFile,
-        CaCertificateDirectory = CaCertificateDirectory,
-        InsecureTls = InsecureTls,
-        ClientCertificateFile = ClientCertificateFile,
-        ClientKeyFile = ClientKeyFile,
-        TlsCiphers = TlsCiphers,
-        TlsCipherSuites = TlsCipherSuites,
-    };
 }

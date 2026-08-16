@@ -44,8 +44,8 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
         _format = format;
         _renderer = ReplyRenderer.Create(
             format, sink, colors, options.MultiBulkDelimiter, options.CommandDelimiter);
-        _connectionOptions = options.ToConnectionOptions();
-        Database = options.Database;
+        _connectionOptions = options.Connection;
+        Database = _connectionOptions.Database;
     }
 
     /// <summary>
@@ -430,22 +430,9 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
 
     private static bool TryParseOnOff(string text, out bool value)
     {
-        switch (text.ToLowerInvariant())
-        {
-            case "on":
-            case "yes":
-            case "true":
-                value = true;
-                return true;
-            case "off":
-            case "no":
-            case "false":
-                value = false;
-                return true;
-            default:
-                value = false;
-                return false;
-        }
+        string normalized = text.ToLowerInvariant();
+        value = normalized is "on" or "yes" or "true";
+        return value || normalized is "off" or "no" or "false";
     }
 
     private async Task ReconnectFromCommandAsync(ParsedCommand parsed, CancellationToken cancellationToken)
@@ -610,25 +597,9 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
             WriteLine($"  {command.Summary}");
         }
 
-        var facts = new List<string>();
-        if (command.Since is { Length: > 0 })
+        if (command.DescribeFacts(": ", "  ") is { Length: > 0 } facts)
         {
-            facts.Add($"since: {command.Since}");
-        }
-
-        if (command.Group is { Length: > 0 })
-        {
-            facts.Add($"group: {command.Group}");
-        }
-
-        if (command.Complexity is { Length: > 0 })
-        {
-            facts.Add($"complexity: {command.Complexity}");
-        }
-
-        if (facts.Count > 0)
-        {
-            WriteLine($"  {string.Join("  ", facts)}");
+            WriteLine($"  {facts}");
         }
 
         if (command.IsContainer)

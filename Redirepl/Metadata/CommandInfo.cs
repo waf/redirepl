@@ -55,6 +55,27 @@ public sealed class CommandInfo
     /// </summary>
     public IReadOnlyList<string> Tokens => _tokens ??= BuildTokens();
 
+    /// <summary>
+    /// The since/group/complexity line, skipping whatever the server did not supply and returning
+    /// empty when it supplied none of them.
+    /// </summary>
+    /// <param name="label">Between a label and its value: <c>": "</c> in HELP, <c>" "</c> in the pane.</param>
+    /// <param name="separator">Between facts.</param>
+    public string DescribeFacts(string label, string separator)
+    {
+        var facts = new List<string>(3);
+        foreach ((string name, string? value) in
+                 (ReadOnlySpan<(string, string?)>)[("since", Since), ("group", Group), ("complexity", Complexity)])
+        {
+            if (value is { Length: > 0 })
+            {
+                facts.Add($"{name}{label}{value}");
+            }
+        }
+
+        return string.Join(separator, facts);
+    }
+
     private IReadOnlyList<string> BuildTokens()
     {
         var tokens = new List<string>();

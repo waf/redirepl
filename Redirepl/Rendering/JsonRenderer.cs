@@ -23,20 +23,15 @@ namespace Redirepl.Rendering;
 /// <item>errors render as <c>{"error":"…"}</c>, not redis-cli's bare <c>error:"…"</c>;</item>
 /// <item>non-finite doubles render as strings (<see cref="JsonRepr.IsJsonNumber"/>);</item>
 /// <item>big numbers render as strings, where redis-cli prints <c>Unknown reply type: 13</c>;</item>
-/// <item>attributes are skipped as the out-of-band metadata they are, where redis-cli aborts the
-/// connection with a protocol error. Emitting them would put two documents on one line.</item>
+/// <item>attributes are skipped as the out-of-band metadata they are (see
+/// <see cref="AttributeSkippingRenderer"/>), where redis-cli aborts the connection with a protocol
+/// error. Emitting them would put two documents on one line.</item>
 /// </list>
 /// </remarks>
-public sealed class JsonRenderer : IRespVisitor
+public sealed class JsonRenderer : AttributeSkippingRenderer
 {
     private readonly OutputSink _sink;
     private readonly bool _quotedAscii;
-
-    private Frame[] _stack = new Frame[16];
-    private int _depth;
-
-    /// <summary>Depth at which an attribute started, or -1 when not inside one.</summary>
-    private int _skipDepth = -1;
 
     public JsonRenderer(OutputSink sink, bool quotedAscii)
     {
@@ -45,116 +40,43 @@ public sealed class JsonRenderer : IRespVisitor
         _quotedAscii = quotedAscii;
     }
 
-    public void OnReplyStart()
+    public override void OnReplyEnd() => _sink.WriteByte((byte)'\n');
+
+    private protected override void BeginElement()
     {
-        _depth = 0;
-        _skipDepth = -1;
+        if (Depth == 0)
+        {
+            return;
+        }
+
+        // A comma opens each pair; the colon is written once the key is complete.
+        bool betweenPairs = Top.Type.IsPairs() && (Top.Index & 1) != 0;
+        if (Top.Index > 0 && !betweenPairs)
+        {
+            _sink.WriteByte((byte)',');
+        }
     }
 
-    public void OnReplyEnd() => _sink.WriteByte((byte)'\n');
-
-    public void OnScalar(in RespScalar value)
-    {
-        if (Skipping())
-        {
-            return;
-        }
-
-        BeginElement();
-        WriteScalar(value, IsKey());
-        AdvanceIndex();
-    }
-
-    public void OnAggregateStart(RespType type, long count)
-    {
-        if (Skipping())
-        {
-            PushFrame(type);
-            return;
-        }
-
-        if (type == RespType.Attribute)
-        {
-            // Out-of-band metadata: swallow it whole, including nested frames, so the reply it
-            // decorates is still the only document on the line.
-            _skipDepth = _depth;
-            PushFrame(type);
-            return;
-        }
-
-        BeginElement();
+    private protected override void WriteAggregateStart(RespType type, long count) =>
         _sink.WriteByte(type.IsPairs() ? (byte)'{' : (byte)'[');
-        PushFrame(type);
-    }
 
-    public void OnAggregateEnd(RespType type)
-    {
-        _depth--;
-
-        if (_skipDepth >= 0)
-        {
-            // An attribute contributes nothing to the document, so it must not consume an element
-            // slot in its parent either — otherwise a leading attribute would emit a stray comma.
-            if (_depth == _skipDepth)
-            {
-                _skipDepth = -1;
-            }
-
-            return;
-        }
-
+    private protected override void WriteAggregateEnd(RespType type) =>
         _sink.WriteByte(type.IsPairs() ? (byte)'}' : (byte)']');
-        AdvanceIndex();
+
+    private protected override void AdvanceIndex()
+    {
+        bool wasKey = IsKey();
+        base.AdvanceIndex();
+
+        if (wasKey)
+        {
+            _sink.WriteByte((byte)':');
+        }
     }
 
-    public async ValueTask OnStreamedStringAsync(
-        RespType type,
-        long length,
-        ReadOnlyMemory<byte> verbatimEncoding,
-        PipeReader body,
-        CancellationToken cancellationToken)
+    private protected override void WriteScalar(in RespScalar value)
     {
-        if (Skipping())
-        {
-            return;
-        }
-
-        BeginElement();
-
-        bool isError = type == RespType.BulkError;
-        if (isError)
-        {
-            _sink.Write("{\"error\":"u8);
-        }
-
-        _sink.WriteByte((byte)'"');
-
-        while (true)
-        {
-            ReadResult result = await body.ReadAsync(cancellationToken).ConfigureAwait(false);
-            foreach (ReadOnlyMemory<byte> segment in result.Buffer)
-            {
-                JsonRepr.Write(_sink, segment.Span, _quotedAscii);
-            }
-
-            body.AdvanceTo(result.Buffer.End);
-            if (result.IsCompleted)
-            {
-                break;
-            }
-        }
-
-        _sink.WriteByte((byte)'"');
-        if (isError)
-        {
-            _sink.WriteByte((byte)'}');
-        }
-
-        AdvanceIndex();
-    }
-
-    private void WriteScalar(in RespScalar value, bool asKey)
-    {
+        bool asKey = IsKey();
         switch (value.Type)
         {
             case RespType.SimpleString:
@@ -194,6 +116,44 @@ public sealed class JsonRenderer : IRespVisitor
         }
     }
 
+    private protected override async ValueTask WriteStreamedAsync(
+        RespType type,
+        PipeReader body,
+        CancellationToken cancellationToken)
+    {
+        bool isError = type == RespType.BulkError;
+        if (isError)
+        {
+            _sink.Write("{\"error\":"u8);
+        }
+
+        _sink.WriteByte((byte)'"');
+
+        while (true)
+        {
+            ReadResult result = await body.ReadAsync(cancellationToken).ConfigureAwait(false);
+            foreach (ReadOnlyMemory<byte> segment in result.Buffer)
+            {
+                JsonRepr.Write(_sink, segment.Span, _quotedAscii);
+            }
+
+            body.AdvanceTo(result.Buffer.End);
+            if (result.IsCompleted)
+            {
+                break;
+            }
+        }
+
+        _sink.WriteByte((byte)'"');
+        if (isError)
+        {
+            _sink.WriteByte((byte)'}');
+        }
+    }
+
+    /// <summary>True when the element about to be written is an object key rather than a value.</summary>
+    private bool IsKey() => Depth > 0 && Top.Type.IsPairs() && (Top.Index & 1) == 0;
+
     /// <summary>Writes wire-format digits, which never need escaping, optionally quoted.</summary>
     private void WriteNumeric(in ReadOnlySequence<byte> payload, bool quote)
     {
@@ -227,68 +187,5 @@ public sealed class JsonRenderer : IRespVisitor
         {
             _sink.WriteByte((byte)'"');
         }
-    }
-
-    private bool Skipping() => _skipDepth >= 0;
-
-    /// <summary>True when the next element is an object key rather than a value.</summary>
-    private bool IsKey() =>
-        _depth > 0 && _stack[_depth - 1].Type.IsPairs() && (_stack[_depth - 1].Index & 1) == 0;
-
-    private void BeginElement()
-    {
-        if (_depth == 0)
-        {
-            return;
-        }
-
-        ref Frame frame = ref _stack[_depth - 1];
-        if (frame.Type.IsPairs())
-        {
-            // A comma opens each pair; the colon is written once the key is complete.
-            if ((frame.Index & 1) == 0 && frame.Index > 0)
-            {
-                _sink.WriteByte((byte)',');
-            }
-
-            return;
-        }
-
-        if (frame.Index > 0)
-        {
-            _sink.WriteByte((byte)',');
-        }
-    }
-
-    private void AdvanceIndex()
-    {
-        if (_depth == 0)
-        {
-            return;
-        }
-
-        ref Frame frame = ref _stack[_depth - 1];
-        frame.Index++;
-
-        if (!Skipping() && frame.Type.IsPairs() && (frame.Index & 1) == 1)
-        {
-            _sink.WriteByte((byte)':');
-        }
-    }
-
-    private void PushFrame(RespType type)
-    {
-        if (_depth == _stack.Length)
-        {
-            Array.Resize(ref _stack, _stack.Length * 2);
-        }
-
-        _stack[_depth++] = new Frame { Type = type, Index = 0 };
-    }
-
-    private struct Frame
-    {
-        public RespType Type;
-        public long Index;
     }
 }

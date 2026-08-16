@@ -23,7 +23,7 @@ internal static class ScanRunner
         bool quoted = options.ResolveFormat() == OutputFormat.Tty;
 
         await using RespConnection connection = await RespConnection
-            .ConnectAsync(options.ToConnectionOptions(), cancellationToken)
+            .ConnectAsync(options.Connection, cancellationToken)
             .ConfigureAwait(false);
 
         string cursor = "0";

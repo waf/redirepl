@@ -28,9 +28,9 @@ internal static class RedisUri
             return false;
         }
 
-        options.UseTls = tls;
-        options.Host = string.IsNullOrEmpty(uri.Host) ? "127.0.0.1" : uri.Host;
-        options.Port = uri.Port > 0 ? uri.Port : 6379;
+        options.Connection.UseTls = tls;
+        options.Connection.Host = string.IsNullOrEmpty(uri.Host) ? "127.0.0.1" : uri.Host;
+        options.Connection.Port = uri.Port > 0 ? uri.Port : 6379;
 
         if (!string.IsNullOrEmpty(uri.UserInfo))
         {
@@ -41,12 +41,12 @@ internal static class RedisUri
 
             if (user.Length > 0)
             {
-                options.User = Uri.UnescapeDataString(user);
+                options.Connection.User = Uri.UnescapeDataString(user);
             }
 
             if (password is not null)
             {
-                options.Password = Uri.UnescapeDataString(password);
+                options.Connection.Password = Uri.UnescapeDataString(password);
                 options.PasswordCameFromCommandLine = true;
             }
         }
@@ -60,7 +60,7 @@ internal static class RedisUri
                 return false;
             }
 
-            options.Database = database;
+            options.Connection.Database = database;
         }
 
         error = "";

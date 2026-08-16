@@ -64,7 +64,7 @@ internal static class LatencyDistRunner
         int[] palette = options.Mono ? MonoPalette : ColorPalette;
 
         await using RespConnection connection = await RespConnection
-            .ConnectAsync(options.ToConnectionOptions(), cancellationToken)
+            .ConnectAsync(options.Connection, cancellationToken)
             .ConfigureAwait(false);
 
         WriteLegend(sink, palette);

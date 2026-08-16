@@ -12,17 +12,4 @@ public sealed record MetaCommand(string Name, string Usage, string Summary)
         new(":set", ":set hints on|off", "Change a session setting."),
         new(":decode", ":decode <chain|off>", "Decode reply values for the rest of the session."),
     ];
-
-    public static MetaCommand? Find(string name)
-    {
-        foreach (MetaCommand meta in All)
-        {
-            if (string.Equals(meta.Name, name, StringComparison.OrdinalIgnoreCase))
-            {
-                return meta;
-            }
-        }
-
-        return null;
-    }
 }

@@ -32,8 +32,7 @@ public sealed class TtyRenderer : IIndentedVisitor
     private readonly OutputSink _sink;
     private readonly bool _colors;
 
-    private Frame[] _stack = new Frame[16];
-    private int _depth;
+    private FrameStack<Frame> _stack = new();
     private int _prefixLen;
     private bool _pendingEol;
 
@@ -54,7 +53,7 @@ public sealed class TtyRenderer : IIndentedVisitor
 
     public void OnReplyStart()
     {
-        _depth = 0;
+        _stack.Clear();
         _prefixLen = BaseIndent;
         _pendingEol = false;
         _deferring = false;
@@ -239,7 +238,7 @@ public sealed class TtyRenderer : IIndentedVisitor
     /// <summary>Emits the index column for the next element of the innermost aggregate.</summary>
     private void BeginElement()
     {
-        if (_depth == 0)
+        if (_stack.IsEmpty)
         {
             // At the top level there is no index to write, but an attribute may have just been
             // rendered, in which case the reply it decorates starts on a fresh line.
@@ -247,7 +246,7 @@ public sealed class TtyRenderer : IIndentedVisitor
             return;
         }
 
-        ref Frame frame = ref _stack[_depth - 1];
+        ref Frame frame = ref _stack.Top;
         if (frame.Type.IsPairs() && (frame.Index & 1) == 1)
         {
             // A map value follows the " => " written by AdvanceTo; it gets no index of its own.
@@ -270,12 +269,12 @@ public sealed class TtyRenderer : IIndentedVisitor
     /// <summary>Records that an element finished, and opens a map value when a key just closed.</summary>
     private void AdvanceIndex()
     {
-        if (_depth == 0)
+        if (_stack.IsEmpty)
         {
             return;
         }
 
-        ref Frame frame = ref _stack[_depth - 1];
+        ref Frame frame = ref _stack.Top;
         frame.Index++;
 
         if (frame.Type.IsPairs() && (frame.Index & 1) == 1)
@@ -321,36 +320,26 @@ public sealed class TtyRenderer : IIndentedVisitor
 
     private void PushFrame(RespType type, long count)
     {
-        if (_depth == _stack.Length)
-        {
-            Array.Resize(ref _stack, _stack.Length * 2);
-        }
-
         if (_deferring && _deferOutermostFrame < 0)
         {
-            _deferOutermostFrame = _depth;
+            _deferOutermostFrame = _stack.Depth;
         }
 
         int idxLen = count <= 0 ? 1 : Digits(count);
-        _stack[_depth] = new Frame
+        _stack.Push(new Frame
         {
             Type = type,
             Index = 0,
             IdxLen = idxLen,
             ParentPrefixLen = _prefixLen,
             FirstUsesPrefix = _nextFrameUsesPrefix,
-        };
+        });
 
         _nextFrameUsesPrefix = false;
-        _depth++;
         _prefixLen += idxLen + 2;
     }
 
-    private void PopFrame()
-    {
-        _depth--;
-        _prefixLen = _stack[_depth].ParentPrefixLen;
-    }
+    private void PopFrame() => _prefixLen = _stack.Pop().ParentPrefixLen;
 
     private void FlushEol()
     {

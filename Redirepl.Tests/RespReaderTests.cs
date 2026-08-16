@@ -185,6 +185,31 @@ public sealed class RespReaderTests
         Assert.Contains("Unknown RESP type byte", error.Message);
     }
 
+    /// <summary>
+    /// Both directions read one shared table (RespTypeExtensions.WireBytes), so this is what keeps
+    /// an edit to it from silently renumbering the enum. It also covers every byte that is *not* a
+    /// type byte, which is the half a round-trip test would otherwise miss.
+    /// </summary>
+    [Fact]
+    public void A_wire_byte_round_trips_through_its_RespType()
+    {
+        foreach (RespType type in Enum.GetValues<RespType>())
+        {
+            Assert.Equal(type, RespReader.MapPrefix(type.WireByte()));
+        }
+
+        var typeBytes = Enum.GetValues<RespType>().Select(t => t.WireByte()).ToHashSet();
+        Assert.Equal(Enum.GetValues<RespType>().Length, typeBytes.Count);
+
+        for (int prefix = 0; prefix <= byte.MaxValue; prefix++)
+        {
+            if (!typeBytes.Contains((byte)prefix))
+            {
+                Assert.Throws<RespProtocolException>(() => RespReader.MapPrefix((byte)prefix));
+            }
+        }
+    }
+
     [Fact]
     public async Task Unbounded_streamed_aggregates_are_rejected_with_a_clear_message()
     {

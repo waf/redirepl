@@ -360,10 +360,13 @@ public sealed class CodecWiringTests(RedisFixture redis)
         var session = new ReplSession(
             new RedireplOptions
             {
-                Host = RedisAvailability.Host,
-                Port = RedisAvailability.Port,
-                Database = RedisAvailability.Database,
-                ConnectTimeout = 5,
+                Connection =
+                {
+                    Host = RedisAvailability.Host,
+                    Port = RedisAvailability.Port,
+                    Database = RedisAvailability.Database,
+                    ConnectTimeout = 5,
+                },
             },
             sink,
             colors: false);

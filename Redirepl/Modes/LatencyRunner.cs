@@ -51,7 +51,7 @@ internal static class LatencyRunner
         OutputFormat format = options.ResolveFormat();
 
         await using RespConnection connection = await RespConnection
-            .ConnectAsync(options.ToConnectionOptions(), cancellationToken)
+            .ConnectAsync(options.Connection, cancellationToken)
             .ConfigureAwait(false);
 
         TimeSpan window = options.Interval > 0

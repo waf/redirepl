@@ -167,9 +167,11 @@ public sealed class CodecTests
     [InlineData("somekey", false)]
     [InlineData("gzip,somekey", false)]
     [InlineData("", false)]
-    public void LooksLikeChain_distinguishes_a_chain_from_an_argument(string spec, bool expected)
+    public void A_trailing_pipe_suffix_is_a_chain_only_when_every_segment_names_a_codec(string spec, bool expected)
     {
-        Assert.Equal(expected, CodecChain.LooksLikeChain(spec));
+        // This is the decision InputParser.ExtractSuffixes makes for `GET k | …`, and it makes it
+        // with TryParse — so that is what has to be pinned, not a lookalike predicate beside it.
+        Assert.Equal(expected, CodecChain.TryParse(spec, out _, out _));
     }
 
     [Theory]

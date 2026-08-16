@@ -109,9 +109,7 @@ public sealed class RespValueBuilder : IRespVisitor
         _attributes = null;
     }
 
-    public void OnReplyEnd()
-    {
-    }
+    public void OnReplyEnd() { }
 
     public void OnScalar(in RespScalar value)
     {

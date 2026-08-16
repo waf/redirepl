@@ -8,7 +8,8 @@ namespace Redirepl.Rendering;
 /// </summary>
 /// <remarks>
 /// The escape is byte-wise and stateless, which is what makes it safe to apply to a huge value one
-/// pipe segment at a time: no escape sequence can straddle a chunk boundary.
+/// pipe segment at a time: no escape sequence can straddle a chunk boundary. <see cref="Escaper"/>
+/// owns the loop; this file owns the table.
 /// </remarks>
 internal static class RedisRepr
 {
@@ -17,29 +18,28 @@ internal static class RedisRepr
     public static void WriteQuoted(OutputSink sink, in ReadOnlySequence<byte> payload)
     {
         sink.WriteByte((byte)'"');
-        if (payload.IsSingleSegment)
+        foreach (ReadOnlyMemory<byte> segment in payload)
         {
-            WriteEscaped(sink, payload.FirstSpan);
-        }
-        else
-        {
-            foreach (ReadOnlyMemory<byte> segment in payload)
-            {
-                WriteEscaped(sink, segment.Span);
-            }
+            WriteEscaped(sink, segment.Span);
         }
 
         sink.WriteByte((byte)'"');
     }
 
     /// <summary>Escapes one chunk. Safe to call repeatedly across a streamed payload.</summary>
-    public static void WriteEscaped(OutputSink sink, ReadOnlySpan<byte> payload)
+    public static void WriteEscaped(OutputSink sink, ReadOnlySpan<byte> payload) =>
+        Escaper.Write<RedisEscaper>(sink, payload);
+
+    private readonly struct RedisEscaper : IByteEscaper
     {
-        int literalStart = 0;
-        for (int i = 0; i < payload.Length; i++)
+        // The short escapes below are all C0 bytes, so non-printable already covers them; only the
+        // quote and the backslash are printable characters that still have to be escaped.
+        public static bool NeedsEscape(byte value) =>
+            value is < 0x20 or > 0x7e or (byte)'"' or (byte)'\\';
+
+        public static void WriteEscape(OutputSink sink, byte value)
         {
-            byte b = payload[i];
-            ReadOnlySpan<byte> escape = b switch
+            ReadOnlySpan<byte> escape = value switch
             {
                 (byte)'\\' => "\\\\"u8,
                 (byte)'"' => "\\\""u8,
@@ -51,36 +51,18 @@ internal static class RedisRepr
                 _ => default,
             };
 
-            bool printable = b is >= 0x20 and < 0x7f;
-            if (escape.IsEmpty && printable)
-            {
-                continue;
-            }
-
-            if (i > literalStart)
-            {
-                sink.Write(payload[literalStart..i]);
-            }
-
-            literalStart = i + 1;
-
             if (!escape.IsEmpty)
             {
                 sink.Write(escape);
-                continue;
+                return;
             }
 
             Span<byte> hex = sink.GetSpan(4);
             hex[0] = (byte)'\\';
             hex[1] = (byte)'x';
-            hex[2] = HexDigits[b >> 4];
-            hex[3] = HexDigits[b & 0x0f];
+            hex[2] = HexDigits[value >> 4];
+            hex[3] = HexDigits[value & 0x0f];
             sink.Advance(4);
-        }
-
-        if (literalStart < payload.Length)
-        {
-            sink.Write(payload[literalStart..]);
         }
     }
 }

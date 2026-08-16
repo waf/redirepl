@@ -19,18 +19,13 @@ namespace Redirepl.Rendering;
 /// ASCII whatever the value's bytes were.
 /// </para>
 /// <para>
-/// Attributes are skipped, as in <see cref="JsonRenderer"/>: they are metadata about the reply, not
-/// fields of it, and redis-cli aborts the connection rather than rendering them at all.
+/// Attributes are skipped — see <see cref="AttributeSkippingRenderer"/>. redis-cli aborts the
+/// connection rather than rendering them at all.
 /// </para>
 /// </remarks>
-public sealed class CsvRenderer : IRespVisitor
+public sealed class CsvRenderer : AttributeSkippingRenderer
 {
     private readonly OutputSink _sink;
-
-    /// <summary>Element count written so far at each depth; only the sibling boundary matters here.</summary>
-    private long[] _indexes = new long[16];
-    private int _depth;
-    private int _skipDepth = -1;
 
     public CsvRenderer(OutputSink sink)
     {
@@ -38,23 +33,18 @@ public sealed class CsvRenderer : IRespVisitor
         _sink = sink;
     }
 
-    public void OnReplyStart()
+    public override void OnReplyEnd() => _sink.WriteByte((byte)'\n');
+
+    private protected override void BeginElement()
     {
-        _depth = 0;
-        _skipDepth = -1;
+        if (Depth > 0 && Top.Index > 0)
+        {
+            _sink.WriteByte((byte)',');
+        }
     }
 
-    public void OnReplyEnd() => _sink.WriteByte((byte)'\n');
-
-    public void OnScalar(in RespScalar value)
+    private protected override void WriteScalar(in RespScalar value)
     {
-        if (Skipping())
-        {
-            return;
-        }
-
-        BeginElement();
-
         switch (value.Type)
         {
             case RespType.SimpleString:
@@ -82,60 +72,13 @@ public sealed class CsvRenderer : IRespVisitor
                 _sink.Write(value.Payload);
                 break;
         }
-
-        AdvanceIndex();
     }
 
-    public void OnAggregateStart(RespType type, long count)
-    {
-        if (Skipping())
-        {
-            PushFrame();
-            return;
-        }
-
-        if (type == RespType.Attribute)
-        {
-            _skipDepth = _depth;
-            PushFrame();
-            return;
-        }
-
-        BeginElement();
-        PushFrame();
-    }
-
-    public void OnAggregateEnd(RespType type)
-    {
-        _depth--;
-
-        if (_skipDepth >= 0)
-        {
-            if (_depth == _skipDepth)
-            {
-                _skipDepth = -1;
-            }
-
-            return;
-        }
-
-        AdvanceIndex();
-    }
-
-    public async ValueTask OnStreamedStringAsync(
+    private protected override async ValueTask WriteStreamedAsync(
         RespType type,
-        long length,
-        ReadOnlyMemory<byte> verbatimEncoding,
         PipeReader body,
         CancellationToken cancellationToken)
     {
-        if (Skipping())
-        {
-            return;
-        }
-
-        BeginElement();
-
         if (type == RespType.BulkError)
         {
             _sink.Write("ERROR,"u8);
@@ -159,34 +102,5 @@ public sealed class CsvRenderer : IRespVisitor
         }
 
         _sink.WriteByte((byte)'"');
-        AdvanceIndex();
-    }
-
-    private bool Skipping() => _skipDepth >= 0;
-
-    private void BeginElement()
-    {
-        if (_depth > 0 && _indexes[_depth - 1] > 0)
-        {
-            _sink.WriteByte((byte)',');
-        }
-    }
-
-    private void AdvanceIndex()
-    {
-        if (_depth > 0)
-        {
-            _indexes[_depth - 1]++;
-        }
-    }
-
-    private void PushFrame()
-    {
-        if (_depth == _indexes.Length)
-        {
-            Array.Resize(ref _indexes, _indexes.Length * 2);
-        }
-
-        _indexes[_depth++] = 0;
     }
 }
