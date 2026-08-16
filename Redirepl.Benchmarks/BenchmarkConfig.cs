@@ -21,10 +21,9 @@ internal static class BenchmarkConfig
 {
     public static IConfig Create() =>
         // DefaultConfig already brings the GitHub markdown exporter; adding it again is a warning.
+        // Deliberately no ConfigOptions.JoinSummary: joining merges every class into one summary,
+        // and SourceAdjacentMarkdownExporter cannot cut a per-class report back out of that.
         ManualConfig.Create(DefaultConfig.Instance)
             .AddDiagnoser(MemoryDiagnoser.Default)
-
-            // One table for the whole run rather than one per class, which is what makes the
-            // server round trips readable next to the in-memory numbers.
-            .WithOptions(ConfigOptions.JoinSummary);
+            .AddExporter(new SourceAdjacentMarkdownExporter());
 }

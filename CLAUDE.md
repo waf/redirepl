@@ -56,9 +56,25 @@ overstated the tokenization memo's saving as ~74% until the benchmark was change
 distinct lines; the real figure is ~50%. `ReplInputBenchmarks` throws from `[GlobalSetup]` if its
 rotation stops producing distinct lines, so the trap cannot come back silently.
 
-Results land in `BenchmarkDotNet.Artifacts/results/`. They are gitignored: they are machine- and
-run-specific, so a committed number is a number someone will later trust wrongly. Quote them in a
-commit message with the machine, or not at all.
+Results land in `BenchmarkDotNet.Artifacts/results/`, and `SourceAdjacentMarkdownExporter` also
+writes each class's table to `Redirepl.Benchmarks/<ClassName>.md`, beside its `.cs`. That is why
+the config does *not* set `ConfigOptions.JoinSummary` — joining merges every class into one
+summary, and a per-class report cannot be cut back out of it.
+
+**Timings below ~100 µs are not reproducible on this hardware to better than ~20%**, even in the
+laptop's performance mode, and even averaged over three launches (tried; did not help — see
+`RenderingBenchmarks`). Within a single run the standard deviation is under 1%, so BenchmarkDotNet
+is measuring fine; it is the per-process starting state that differs. Anything at 290 µs and above
+reproduces within a couple of percent. Treat the short rows as shape, compare the long ones, and
+gate on the Allocated column, which has stayed bit-identical through every timing swing observed.
+
+Those per-class reports **are committed**, so a reader can see what a benchmark last measured
+without running it. Two consequences: a real run shows up as a diff, which is intended; and the
+exporter refuses to write during a `--job dry` run, because one iteration with no error bars looks
+exactly as authoritative as a real measurement once it is in the repo. Each report is dated, since
+the standing risk of checking numbers in is that they go stale quietly.
+
+`BenchmarkDotNet.Artifacts/` stays gitignored — that is the full csv/html/log output of every run.
 
 The test project has `InternalsVisibleTo`, so `internal` types are directly testable — prefer that
 over widening visibility for a test.

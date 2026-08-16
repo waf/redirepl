@@ -17,6 +17,27 @@ namespace Redirepl.Benchmarks;
 /// bulk string (the escape loop, on a value below the streaming threshold so it stays in the
 /// buffered path).
 /// </remarks>
+/// <remarks>
+/// <para>
+/// <b>Read the short cases as shape, not as numbers.</b> Everything at ~290 µs here (the
+/// <c>bulk-256k</c> row) reproduces within 0.6-2.2% between runs. Everything at ~65-110 µs — the
+/// <c>array-1k</c> and <c>map-500</c> rows — does not: consecutive runs of identical code have put
+/// <c>array-1k</c>/<c>tty</c> at 74 µs three times and then 106 µs, and moved
+/// <c>array-1k</c>/<c>json</c> from 94 µs to 67 µs. Within any single run the standard deviation is
+/// under 1%, so it is not measurement noise; BenchmarkDotNet starts a fresh process per case and
+/// short benchmarks are dominated by however that one settled.
+/// </para>
+/// <para>
+/// <c>launchCount: 3</c> was tried, on the theory that averaging across processes would cancel it.
+/// It did not: two runs still spread up to 20%, and <c>array-1k</c>/<c>raw</c> — stable at 3% on a
+/// single launch — became the worst case. Reverted rather than pay 3x the runtime for an effect
+/// that could not be shown. Don't re-try it without a lot more samples than that.
+/// </para>
+/// <para>
+/// The Allocated column held bit-identical through every one of those swings, which is the part
+/// worth gating on.
+/// </para>
+/// </remarks>
 [MemoryDiagnoser]
 public class RenderingBenchmarks
 {
