@@ -66,13 +66,16 @@ Run `redic` with no command to get an interactive prompt:
   keyword arguments (`SET k v ` → `NX`, `EX`, `KEEPTTL`, …), with a documentation pane showing
   syntax, summary, version and complexity. Driven by the connected server's `COMMAND DOCS`, so
   module and Valkey-specific commands complete without a redic release.
-- **Hints**: an overload pane showing the full syntax with the current argument highlighted.
-  Toggle with `:set hints off`.
+- **Hints**: the space after a command opens a pane showing its full syntax, with the argument
+  under the caret highlighted and described. It stays up for the rest of the line, which is where
+  the completion list leaves off — that closes as soon as an argument is started. Escape dismisses
+  it; `:set hints off` keeps it closed for the session.
 - **Highlighting**: known commands green, unknown red, quoted strings yellow, numbers cyan,
   recognised keywords magenta.
 - **Keys**: Enter commits the highlighted completion when the list is open (Tab does too), and
   submits the line otherwise — so a command typed out in full takes a second Enter. Ctrl+Space
-  opens the list on demand.
+  opens the list on demand. Up and Down belong to whichever pane is open, so recalling history
+  from a half-typed line takes an Escape first.
 - **Multi-line editing**: an unbalanced quote makes Enter insert a newline instead of submitting,
   so a long value can span lines. Shift+Enter always inserts a newline.
 - **Client-side commands**: `HELP <command>`, `HELP @<group>`, `CONNECT`, `CLEAR`, `QUIT`/`EXIT`,

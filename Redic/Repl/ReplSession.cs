@@ -87,7 +87,15 @@ public sealed class ReplSession : IReplContext, IAsyncDisposable
         // PrettyPrompt's default key bindings: Enter commits the selected completion when the
         // completion list is open, and submits otherwise; Shift+Enter and Alt+Enter insert a
         // newline. TransformKeyPressAsync relies on that newline binding.
-        var configuration = new PromptConfiguration(prompt: BuildPrompt());
+        //
+        // The overload pane is the exception: it has no default trigger and never opens on its
+        // own, so binding one is what makes the hints visible at all. Space is the moment they are
+        // wanted — the completion list closes there, because PrettyPrompt closes it whenever the
+        // span a completion would replace moves to a different token (DESIGN.md §8.2).
+        var configuration = new PromptConfiguration(
+            keyBindings: new KeyBindings(
+                triggerOverloadList: new[] { new KeyPressPattern(ConsoleKey.Spacebar) }),
+            prompt: BuildPrompt());
         await using var prompt = new Prompt(
             historyFilePath ?? (console is null ? HistoryFilePath : null),
             new RedicPromptCallbacks(this),

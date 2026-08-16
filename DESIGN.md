@@ -573,6 +573,18 @@ redis-cli behaves the same for blocked commands).
   text; the overload pane is the vehicle): one `OverloadItem` whose signature is the full
   syntax rendered from the argument tree (`SET key value [NX|XX] [GET] [EX seconds|...]`),
   `ArgumentIndex` computed from the caret's token index so the current argument is highlighted.
+- The overload pane is the *only* hint left once an argument is being typed, because the
+  completion list cannot survive the space that starts one: `CompletionPane` closes itself
+  whenever the span `GetSpanToReplaceByCompletionAsync` returns moves to a different token, with
+  no callback in between. So `KeyBindings.TriggerOverloadList` — the one binding PrettyPrompt
+  leaves empty by default, meaning the pane never opens on its own — is bound to Space in
+  `ReplSession`, and the pane takes over exactly where the list gives up. It then re-renders on
+  every keystroke until the line is submitted or `GetOverloadsAsync` stops resolving a command.
+- Accepted cost of that binding: PrettyPrompt gives the arrow keys to whichever pane is open, so
+  while the hint is up, Up/Down cycle overloads (a no-op — redic renders one) instead of
+  recalling history. Escape closes the pane and hands them back, and `:set hints off` keeps it
+  from ever opening. Recall from an empty prompt is unaffected: with no command to resolve there
+  is no overload, so the pane is closed.
 - **`HighlightCallbackAsync`**: command name green if known / red if unknown, quoted strings
   yellow, numbers cyan, option tokens (matched `pure-token`s) magenta, meta-commands dim.
 - **`TransformKeyPressAsync`**: Enter submits unless quotes are unbalanced → insert newline

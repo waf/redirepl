@@ -9,7 +9,9 @@ namespace Redic.Tests.Infrastructure;
 /// </summary>
 public sealed class FakeConsole : IConsole
 {
-    private readonly Queue<ConsoleKeyInfo> _keys = new();
+    /// <summary>Scripted key presses; a null entry is a "discard the output so far" marker.</summary>
+    private readonly Queue<ConsoleKeyInfo?> _keys = new();
+
     private readonly StringBuilder _output = new();
 
     /// <summary>Never raised: the scripted session has no real Ctrl+C.</summary>
@@ -70,6 +72,17 @@ public sealed class FakeConsole : IConsole
         return this;
     }
 
+    /// <summary>
+    /// Queues a marker that discards <see cref="Output"/>, so an assertion can be scoped to what
+    /// the keys after it draw. The prompt renders each key before asking for the next, so
+    /// everything the preceding keys drew is already captured when the marker is reached.
+    /// </summary>
+    public FakeConsole ClearOutput()
+    {
+        _keys.Enqueue(null);
+        return this;
+    }
+
     /// <summary>Queues Ctrl+D, which redic binds to "exit on an empty line".</summary>
     public FakeConsole PressCtrlD() =>
         Press(new ConsoleKeyInfo('\u0004', ConsoleKey.D, shift: false, alt: false, control: true));
@@ -79,14 +92,20 @@ public sealed class FakeConsole : IConsole
 
     public ConsoleKeyInfo ReadKey(bool intercept)
     {
-        if (_keys.Count == 0)
+        while (_keys.Count > 0)
         {
-            throw new InvalidOperationException(
-                $"The scripted key sequence ran out after {KeysRead} keys. Console output so far:\n{Output}");
+            if (_keys.Dequeue() is not { } key)
+            {
+                _output.Clear();
+                continue;
+            }
+
+            KeysRead++;
+            return key;
         }
 
-        KeysRead++;
-        return _keys.Dequeue();
+        throw new InvalidOperationException(
+            $"The scripted key sequence ran out after {KeysRead} keys. Console output so far:\n{Output}");
     }
 
     private static ConsoleKey CharToKey(char c) => c switch

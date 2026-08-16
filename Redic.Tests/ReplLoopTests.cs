@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Redic.Cli;
 using Redic.Rendering;
 using Redic.Repl;
@@ -49,6 +50,13 @@ public sealed class ReplLoopTests
         int newline = output.IndexOf('\n');
         return newline < 0 ? "" : output[(newline + 1)..];
     }
+
+    /// <summary>
+    /// Drops the ANSI escapes PrettyPrompt writes between characters that are adjacent on screen —
+    /// it emits one escape per format run, so a highlighted word splits the text around it.
+    /// </summary>
+    private static string StripAnsi(string output) =>
+        Regex.Replace(output, "\u001b\\[[0-9;]*[A-Za-z]", "");
 
     [RedisFact]
     public async Task Typing_a_command_and_pressing_enter_runs_it()
@@ -101,6 +109,53 @@ public sealed class ReplLoopTests
         (string rendered, _) = await RunAsync(console);
 
         Assert.Equal("(nil)\n", rendered);
+    }
+
+    [RedisFact]
+    public async Task The_overload_pane_opens_on_the_space_that_starts_an_argument()
+    {
+        // Escape takes the completion pane and its copy of the syntax off the screen first, so
+        // that what follows can only have been drawn by the overload pane — which opens on the
+        // space, and only because Space is bound to TriggerOverloadList (PrettyPrompt gives that
+        // binding no default). Rendering is incremental, so the syntax has to be absent from the
+        // screen as well as from the captured output for the assertion to mean anything.
+        var console = new FakeConsole()
+            .Type("GET")
+            .Press(new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, shift: false, alt: false, control: false))
+            .ClearOutput()
+            .Type($" t:{Guid.NewGuid():N}")
+            .PressEnter()
+            .PressCtrlD();
+
+        (string rendered, _) = await RunAsync(console);
+
+        Assert.Equal("(nil)\n", rendered);
+        Assert.Contains("GET key", StripAnsi(console.Output));
+    }
+
+    [RedisFact]
+    public async Task An_open_overload_pane_takes_the_arrow_keys_until_Escape_closes_it()
+    {
+        // The cost of opening the pane on space: PrettyPrompt gives it the arrow keys while it is
+        // open, so Up stops reaching history mid-line. Escape gives them back.
+        var up = new ConsoleKeyInfo('\0', ConsoleKey.UpArrow, shift: false, alt: false, control: false);
+        var escape = new ConsoleKeyInfo('\u001b', ConsoleKey.Escape, shift: false, alt: false, control: false);
+        var console = new FakeConsole()
+            .SubmitLine("PING")
+            .SubmitLine("ECHO hi")
+            .Type("GET ")
+            .Press(up)
+            .Press(escape)
+            .Press(up)
+            .PressEnter()
+            .PressEnter()
+            .PressCtrlD();
+
+        (string rendered, _) = await RunAsync(console);
+
+        // Only the Up after Escape recalls, so the line that runs is the one before last. Had both
+        // reached history, the last reply would be PONG.
+        Assert.Equal("PONG\n\"hi\"\n\"hi\"\n", rendered);
     }
 
     [RedisFact]
